@@ -1,0 +1,15 @@
+pandas>=2.1
+numpy>=1.26
+matplotlib>=3.8
+scikit-learn>=1.4
+xgboost>=2.0
+requests>=2.31
+python-dotenv>=1.0
+python-telegram-bot[job-queue]>=21.0
+ipykernel>=6.29
+streamlit>=1.40
+
+# Only needed for the old notebook old/old_project.ipynb
+openmeteo-requests
+requests-cache
+retry-requests

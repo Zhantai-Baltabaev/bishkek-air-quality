@@ -1,0 +1,38 @@
+# Secrets
+.env
+
+# Virtual environment
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Open-Meteo request cache
+.cache.sqlite
+*.sqlite
+
+# Trained models (rebuilt by scripts)
+models/*
+!models/.gitkeep
+
+# Old project is not published
+old/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Archive for Colab
+project.zip
+
+# Telegram subscribers (chat ids)
+bot/subscribers.json
+
+# Data that is not published:
+# aqicn.org exports (terms of reuse unclear), reproducible weather download
+data/raw/*_aqicn.csv
+data/raw/*_gercena.csv
+data/raw/weather_bishkek.csv
