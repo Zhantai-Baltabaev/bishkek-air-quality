@@ -32,6 +32,7 @@ ABOUT = (
     "network on Gertsena St. It is not calibrated and usually reads too high in humid weather. "
     "The forecast is made by a linear model. In winter the forecast for today is off by about "
     f"17 {UNITS} of PM2.5 on average, the forecast for tomorrow by more.\n\n"
+    "Charts of all data since 2020: https://bishkek-air-quality.streamlit.app\n"
     "Code and results: https://github.com/Zhantai-Baltabaev/bishkek-air-quality"
 )
 

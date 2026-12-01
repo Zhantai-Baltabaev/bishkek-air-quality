@@ -2,6 +2,8 @@
 
 Forecast of daily PM2.5 and PM10 for Bishkek from public data, and a Telegram bot that sends the forecast for today and tomorrow to subscribers every day.
 
+Website with the full history of the data: https://bishkek-air-quality.streamlit.app
+
 ## Project history
 
 - April to October 2025: final project of a 7-month Data Science course, made in Google Colab. The original notebook is kept in [`history/course_project_2025.ipynb`](history/course_project_2025.ipynb); only the cell with the bot token was removed. Its outputs show runs on 1 and 2 October 2025 (forecast for 1 to 7 October 2025 and a first test message from the Telegram bot).
@@ -98,7 +100,7 @@ Ridge is better than both references at every horizon, but this needs care. From
 ## Project structure
 
 ```
-app.py               Streamlit website with historical data
+app.py               Streamlit website with historical data (https://bishkek-air-quality.streamlit.app)
 src/load_data.py     loads PM files from data/raw
 src/fetch_pm.py      downloads new days from the sensor.community archive
 src/weather.py       downloads daily weather for Bishkek from Open-Meteo
