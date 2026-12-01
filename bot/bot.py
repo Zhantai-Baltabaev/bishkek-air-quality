@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import sys
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -75,6 +75,23 @@ async def reply(update: Update, text: str) -> None:
 
 # ---------- Forecast (slow work runs in a thread so the bot keeps answering) ----------
 _cache: dict = {}
+# The archive publishes yesterday's data once a day in the morning (European time).
+# Before that every download attempt fails, and the server can be slow, so after a
+# failed attempt the bot waits an hour before trying again instead of trying on every request.
+RETRY_DOWNLOAD_AFTER = timedelta(hours=1)
+_last_download_attempt: datetime | None = None
+
+
+def update_data_if_due() -> None:
+    global _last_download_attempt
+    now = datetime.now(timezone.utc)
+    if _last_download_attempt and now - _last_download_attempt < RETRY_DOWNLOAD_AFTER:
+        return
+    _last_download_attempt = now
+    try:
+        fetch_pm.update()
+    except Exception:  # noqa: BLE001  a failed download must not stop the forecast
+        log.exception("data download failed, using the data we have")
 
 
 def make_forecast(days_from_today: int = 0) -> tuple[dict, bool]:
@@ -89,7 +106,7 @@ def make_forecast(days_from_today: int = 0) -> tuple[dict, bool]:
         return _cache[key], False
     yesterday = today - timedelta(days=1)
     if load_air().index.max().date() < yesterday:
-        fetch_pm.update()
+        update_data_if_due()
     try:
         f = forecast(today + timedelta(days=days_from_today))
     except SystemExit as e:  # some helpers exit with a message when a file is missing
