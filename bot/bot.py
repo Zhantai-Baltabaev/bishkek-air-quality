@@ -4,15 +4,19 @@ Run from the project root (the bot works while this program is running):
     python bot/bot.py              normal mode
     python bot/bot.py --send-now   also send the daily forecast to all subscribers right away (for testing)
 
-Needs TELEGRAM_BOT_TOKEN in .env and a trained model (python src/forecast.py train).
-
-While it runs, the bot keeps itself up to date:
-  every hour       downloads yesterday's sensor data as soon as the archive publishes it
-  every Monday     updates the weather history and retrains the models on all data
+Needs TELEGRAM_BOT_TOKEN in .env and trained models (python src/forecast.py train).
 
 Users press buttons at the bottom of the chat (forecast for today and for
 tomorrow, now, subscribe or unsubscribe, about). The commands /start, /stop,
 /forecast, /tomorrow, /now also work.
+
+All slow work runs in the background, so the buttons answer right away:
+  at start and every hour   forecasts for today and tomorrow are calculated and kept ready;
+                            yesterday's sensor data is downloaded as soon as the archive
+                            publishes it, then the forecasts are recalculated
+  00:01 UTC                 forecasts for the new day
+  14:00 Bishkek time        daily message to all subscribers
+  Monday 03:00 Bishkek      weather history update and retraining on all data
 """
 import asyncio
 import json
@@ -32,16 +36,18 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from bot import messages  # noqa: E402
 from src import fetch_pm, weather  # noqa: E402
-from src.forecast import forecast, utc_today  # noqa: E402
+from src.forecast import current_weather, forecast, utc_today  # noqa: E402
 from src.forecast import train as train_models  # noqa: E402
 from src.load_data import load_air  # noqa: E402
 
 # ---------- Settings ----------
 # The sensor archive publishes yesterday's data once a day in the morning (European time),
 # so the broadcast must come after that: 14:00 in Bishkek is 09:00 in Central Europe.
-SEND_AT = time(14, 0, tzinfo=ZoneInfo("Asia/Bishkek"))  # daily broadcast time
-RETRAIN_AT = time(3, 0, tzinfo=ZoneInfo("Asia/Bishkek"))  # weekly retraining, Monday night
-SUBSCRIBERS_FILE = ROOT / "bot" / "subscribers.json"     # not in Git
+SEND_AT = time(14, 0, tzinfo=ZoneInfo("Asia/Bishkek"))     # daily broadcast
+RETRAIN_AT = time(3, 0, tzinfo=ZoneInfo("Asia/Bishkek"))   # weekly retraining, Monday night
+NEW_DAY_AT = time(0, 1, tzinfo=timezone.utc)               # forecasts for the new UTC day
+RETRY_DOWNLOAD_AFTER = timedelta(hours=1)
+SUBSCRIBERS_FILE = ROOT / "bot" / "subscribers.json"      # not in Git
 
 # Button labels
 BTN_FORECAST = "Forecast for today"
@@ -79,51 +85,81 @@ async def reply(update: Update, text: str) -> None:
     await update.message.reply_text(text, reply_markup=keyboard(update.effective_chat.id))
 
 
-# ---------- Forecast (slow work runs in a thread so the bot keeps answering) ----------
-_cache: dict = {}
-# The archive publishes yesterday's data once a day in the morning (European time).
-# Before that every download attempt fails, and the server can be slow, so after a
-# failed attempt the bot waits an hour before trying again instead of trying on every request.
-RETRY_DOWNLOAD_AFTER = timedelta(hours=1)
+# ---------- Forecasts kept ready ----------
+_ready: dict = {"day": None, "forecasts": {}}   # forecasts for today (0) and tomorrow (1)
 _last_download_attempt: datetime | None = None
 
 
-def update_data_if_due() -> None:
+def data_is_fresh() -> bool:
+    return load_air().index.max().date() >= utc_today() - timedelta(days=1)
+
+
+def calculate_forecasts() -> None:
+    """Forecasts for today and tomorrow with the data we have. One weather download for both."""
+    today = utc_today()
+    w = current_weather()
+    ready = {days: forecast(today + timedelta(days=days), weather=w) for days in (0, 1)}
+    _ready.update(day=today, forecasts=ready)
+    log.info("forecasts ready for %s: today PM2.5 %.0f, tomorrow PM2.5 %.0f (data up to %s)",
+             today, ready[0]["pm25"]["value"], ready[1]["pm25"]["value"], ready[0]["last_pm_data"])
+
+
+def download_data_if_due() -> bool:
+    """Try to download yesterday's data, at most once an hour. Returns True if new data came in."""
     global _last_download_attempt
     now = datetime.now(timezone.utc)
+    if data_is_fresh():
+        return False
     if _last_download_attempt and now - _last_download_attempt < RETRY_DOWNLOAD_AFTER:
-        return
+        return False
     _last_download_attempt = now
     try:
         fetch_pm.update()
-    except Exception:  # noqa: BLE001  a failed download must not stop the forecast
+    except Exception:  # noqa: BLE001  a failed download must not stop the bot
         log.exception("data download failed, using the data we have")
+        return False
+    return data_is_fresh()
 
 
-def make_forecast(days_from_today: int = 0) -> tuple[dict, bool]:
-    """Forecast for today (0) or tomorrow (1), UTC days. Updates PM data if needed.
-
-    Returns the forecast and whether the PM data is stale (yesterday not published yet).
-    Cached per day once yesterday's data is in.
-    """
-    today = utc_today()
-    key = (today, days_from_today)
-    if key in _cache:
-        return _cache[key], False
-    yesterday = today - timedelta(days=1)
-    if load_air().index.max().date() < yesterday:
-        update_data_if_due()
+def refresh() -> None:
+    """Background work: forecasts first (so buttons work), then new data, then forecasts again."""
     try:
-        f = forecast(today + timedelta(days=days_from_today))
-    except SystemExit as e:  # some helpers exit with a message when a file is missing
-        raise RuntimeError(str(e)) from None
-    stale = f["last_pm_data"] < str(yesterday)
-    # Only cache once yesterday's data is in: otherwise the next request retries the download
-    if not stale:
-        _cache[key] = f
-    return f, stale
+        if _ready["day"] != utc_today():
+            calculate_forecasts()
+        if download_data_if_due():
+            log.info("new sensor data downloaded")
+            calculate_forecasts()
+    except (Exception, SystemExit):  # noqa: BLE001  try again at the next run
+        log.exception("background refresh failed")
 
 
+def get_forecast(days_from_today: int) -> dict:
+    """Ready forecast if there is one for today, otherwise calculate it now (slow, rare)."""
+    if _ready["day"] != utc_today() or days_from_today not in _ready["forecasts"]:
+        calculate_forecasts()
+    return _ready["forecasts"][days_from_today]
+
+
+async def refresh_job(context: ContextTypes.DEFAULT_TYPE) -> None:
+    await asyncio.to_thread(refresh)
+
+
+def retrain() -> None:
+    weather.main()   # weather history up to yesterday, needed to train on the new days
+    train_models()
+    calculate_forecasts()
+
+
+async def weekly_retrain(context: ContextTypes.DEFAULT_TYPE) -> None:
+    log.info("weekly retraining started")
+    try:
+        await asyncio.to_thread(retrain)
+        log.info("weekly retraining done")
+    except (Exception, SystemExit):  # noqa: BLE001  keep the old models if something fails
+        log.exception("weekly retraining failed, old models are kept")
+
+
+# ---------- Command and button handlers ----------
 def last_full_day() -> dict | None:
     air = load_air()
     full = air[air["count_pm25"] >= 200][["pm25", "pm10"]].dropna()
@@ -142,7 +178,6 @@ def now_message() -> str:
     return messages.now_text(live, last_full_day())
 
 
-# ---------- Command handlers ----------
 def subscribe_chat(chat_id: int) -> None:
     subs = load_subscribers()
     subs.add(chat_id)
@@ -170,11 +205,13 @@ async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def send_forecast(update: Update, days_from_today: int) -> None:
-    await reply(update, "Calculating the forecast, this takes a few seconds...")
+    ready = _ready["day"] == utc_today() and days_from_today in _ready["forecasts"]
+    if not ready:
+        await reply(update, "Calculating the forecast, this takes a few seconds...")
     try:
-        f, stale = await asyncio.to_thread(make_forecast, days_from_today)
-        text = messages.forecast_text(f, messages.WHEN[days_from_today], stale)
-    except Exception as e:  # noqa: BLE001
+        f = await asyncio.to_thread(get_forecast, days_from_today)
+        text = messages.forecast_text(f, messages.WHEN[days_from_today])
+    except (Exception, SystemExit) as e:  # noqa: BLE001
         log.exception("forecast failed")
         text = f"Could not calculate the forecast: {e}"
     await reply(update, text)
@@ -200,36 +237,6 @@ async def unknown(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await reply(update, "I only understand the buttons at the bottom of the screen.")
 
 
-# ---------- Keeping the data and models fresh ----------
-def data_is_fresh() -> bool:
-    return load_air().index.max().date() >= utc_today() - timedelta(days=1)
-
-
-async def hourly_data(context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Download yesterday's data as soon as it is published (at most one try per hour)."""
-    if await asyncio.to_thread(data_is_fresh):
-        return
-    await asyncio.to_thread(update_data_if_due)
-    if await asyncio.to_thread(data_is_fresh):
-        _cache.clear()  # forecasts made with older data are replaced on the next request
-        log.info("new sensor data downloaded")
-
-
-def retrain() -> None:
-    weather.main()   # weather history up to yesterday, needed to train on the new days
-    train_models()
-
-
-async def weekly_retrain(context: ContextTypes.DEFAULT_TYPE) -> None:
-    log.info("weekly retraining started")
-    try:
-        await asyncio.to_thread(retrain)
-        _cache.clear()
-        log.info("weekly retraining done")
-    except (Exception, SystemExit):  # noqa: BLE001  keep the old models if something fails
-        log.exception("weekly retraining failed, old models are kept")
-
-
 # ---------- Daily broadcast ----------
 async def daily(context: ContextTypes.DEFAULT_TYPE) -> None:
     subs = load_subscribers()
@@ -237,12 +244,11 @@ async def daily(context: ContextTypes.DEFAULT_TYPE) -> None:
     if not subs:
         return
     try:
-        parts = []
-        for days in (0, 1):
-            f, stale = await asyncio.to_thread(make_forecast, days)
-            parts.append(messages.forecast_text(f, messages.WHEN[days], stale))
+        await asyncio.to_thread(refresh)  # make sure the newest data is in
+        parts = [messages.forecast_text(await asyncio.to_thread(get_forecast, days), messages.WHEN[days])
+                 for days in (0, 1)]
         text = "\n\n".join(parts)
-    except Exception:  # noqa: BLE001
+    except (Exception, SystemExit):  # noqa: BLE001
         log.exception("daily forecast failed, nothing sent")
         return
     for chat_id in list(subs):
@@ -276,11 +282,14 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.Text([BTN_ABOUT]), about))
     # Any other text: show the buttons again (added last, so the buttons above win)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown))
-    app.job_queue.run_daily(daily, time=SEND_AT, name="daily")
-    app.job_queue.run_repeating(hourly_data, interval=3600, first=60, name="hourly-data")
-    app.job_queue.run_daily(weekly_retrain, time=RETRAIN_AT, days=(1,), name="weekly-retrain")
+
+    jobs = app.job_queue
+    jobs.run_repeating(refresh_job, interval=3600, first=1, name="refresh")
+    jobs.run_daily(refresh_job, time=NEW_DAY_AT, name="new-day")
+    jobs.run_daily(daily, time=SEND_AT, name="daily")
+    jobs.run_daily(weekly_retrain, time=RETRAIN_AT, days=(1,), name="weekly-retrain")
     if "--send-now" in sys.argv:
-        app.job_queue.run_once(daily, when=5, name="send-now")
+        jobs.run_once(daily, when=5, name="send-now")
 
     log.info("Bot is running. Daily forecast at %s Bishkek time. Press Ctrl+C to stop.",
              SEND_AT.strftime("%H:%M"))

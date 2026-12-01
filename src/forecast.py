@@ -90,6 +90,14 @@ def weather_forecast() -> pd.DataFrame:
     return to_daily(hourly.dropna(subset=["temperature_2m"]))
 
 
+def current_weather() -> pd.DataFrame:
+    """Weather history from the file, with the fresh Open-Meteo forecast on top
+    for the recent and coming days. Download once and pass to forecast() to reuse."""
+    history = load_weather_history()
+    fresh = weather_forecast()
+    return pd.concat([history[~history.index.isin(fresh.index)], fresh]).sort_index()
+
+
 def expected_errors(h: int) -> dict:
     """Mean winter MAE of this horizon, measured by src/horizons.py (None if not measured)."""
     if not ERRORS_FILE.exists():
@@ -117,9 +125,7 @@ def forecast(target_day: date | None = None, weather: pd.DataFrame | None = None
                          "Run python src/fetch_pm.py")
 
     if weather is None:
-        history = load_weather_history()
-        fresh = weather_forecast()
-        weather = pd.concat([history[~history.index.isin(fresh.index)], fresh]).sort_index()
+        weather = current_weather()
     if target not in weather.index:
         raise ValueError(f"No weather forecast for {target.date()} yet")
 
