@@ -1,0 +1,41 @@
+# Daily forecast message in Telegram, without a running bot.
+# 08:00 UTC is 14:00 in Bishkek. GitHub may start scheduled runs some minutes late.
+# The run also saves the new sensor data to the repository, so the website updates too.
+name: Daily forecast
+
+on:
+  schedule:
+    - cron: "0 8 * * *"
+  workflow_dispatch:        # "Run workflow" button on the Actions page, for testing
+
+permissions:
+  contents: write           # to commit the new sensor data
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install packages
+        run: python -m pip install pandas numpy scikit-learn xgboost requests python-dotenv
+
+      - name: Calculate and send the forecast
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_IDS: ${{ secrets.CHAT_IDS }}
+        run: python bot/send_daily.py
+
+      - name: Save new sensor data to the repository
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/raw/pm25_sensorcommunity.csv data/raw/pm10_sensorcommunity.csv
+          git diff --cached --quiet || (git commit -m "Daily sensor data update" && git push)
