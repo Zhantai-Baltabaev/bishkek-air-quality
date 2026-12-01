@@ -6,6 +6,10 @@ Run from the project root (the bot works while this program is running):
 
 Needs TELEGRAM_BOT_TOKEN in .env and a trained model (python src/forecast.py train).
 
+While it runs, the bot keeps itself up to date:
+  every hour       downloads yesterday's sensor data as soon as the archive publishes it
+  every Monday     updates the weather history and retrains the models on all data
+
 Users press buttons at the bottom of the chat (forecast for today and for
 tomorrow, now, subscribe or unsubscribe, about). The commands /start, /stop,
 /forecast, /tomorrow, /now also work.
@@ -27,14 +31,16 @@ from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandl
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from bot import messages  # noqa: E402
-from src import fetch_pm  # noqa: E402
+from src import fetch_pm, weather  # noqa: E402
 from src.forecast import forecast, utc_today  # noqa: E402
+from src.forecast import train as train_models  # noqa: E402
 from src.load_data import load_air  # noqa: E402
 
 # ---------- Settings ----------
 # The sensor archive publishes yesterday's data once a day in the morning (European time),
 # so the broadcast must come after that: 14:00 in Bishkek is 09:00 in Central Europe.
 SEND_AT = time(14, 0, tzinfo=ZoneInfo("Asia/Bishkek"))  # daily broadcast time
+RETRAIN_AT = time(3, 0, tzinfo=ZoneInfo("Asia/Bishkek"))  # weekly retraining, Monday night
 SUBSCRIBERS_FILE = ROOT / "bot" / "subscribers.json"     # not in Git
 
 # Button labels
@@ -194,6 +200,36 @@ async def unknown(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await reply(update, "I only understand the buttons at the bottom of the screen.")
 
 
+# ---------- Keeping the data and models fresh ----------
+def data_is_fresh() -> bool:
+    return load_air().index.max().date() >= utc_today() - timedelta(days=1)
+
+
+async def hourly_data(context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Download yesterday's data as soon as it is published (at most one try per hour)."""
+    if await asyncio.to_thread(data_is_fresh):
+        return
+    await asyncio.to_thread(update_data_if_due)
+    if await asyncio.to_thread(data_is_fresh):
+        _cache.clear()  # forecasts made with older data are replaced on the next request
+        log.info("new sensor data downloaded")
+
+
+def retrain() -> None:
+    weather.main()   # weather history up to yesterday, needed to train on the new days
+    train_models()
+
+
+async def weekly_retrain(context: ContextTypes.DEFAULT_TYPE) -> None:
+    log.info("weekly retraining started")
+    try:
+        await asyncio.to_thread(retrain)
+        _cache.clear()
+        log.info("weekly retraining done")
+    except (Exception, SystemExit):  # noqa: BLE001  keep the old models if something fails
+        log.exception("weekly retraining failed, old models are kept")
+
+
 # ---------- Daily broadcast ----------
 async def daily(context: ContextTypes.DEFAULT_TYPE) -> None:
     subs = load_subscribers()
@@ -241,6 +277,8 @@ def main() -> None:
     # Any other text: show the buttons again (added last, so the buttons above win)
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown))
     app.job_queue.run_daily(daily, time=SEND_AT, name="daily")
+    app.job_queue.run_repeating(hourly_data, interval=3600, first=60, name="hourly-data")
+    app.job_queue.run_daily(weekly_retrain, time=RETRAIN_AT, days=(1,), name="weekly-retrain")
     if "--send-now" in sys.argv:
         app.job_queue.run_once(daily, when=5, name="send-now")
 

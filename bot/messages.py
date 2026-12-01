@@ -54,8 +54,10 @@ def fmt_date(iso: str) -> str:
 
 
 def forecast_text(f: dict, when: str = "", stale: bool = False) -> str:
-    """f: dict from src.forecast.forecast(); when: "today" or "tomorrow";
-    stale: the newest sensor data is older than yesterday."""
+    """f: dict from src.forecast.forecast(); when: "today" or "tomorrow".
+
+    stale (the newest sensor data is older than yesterday) is not shown as a separate
+    note: the error line already uses the error of the horizon that was actually used."""
     pm25, pm10 = f["pm25"], f["pm10"]
     title = f"for {when}, {fmt_date(f['day'])}" if when else f"for {fmt_date(f['day'])}"
     lines = [
@@ -67,9 +69,6 @@ def forecast_text(f: dict, when: str = "", stale: bool = False) -> str:
     # Alerts are based on PM2.5 only: PM10 bad days are not caught reliably (see README)
     if pm25["category"] in BAD:
         lines += ["", f"Warning: {ADVICE[pm25['category']]}"]
-    if stale:
-        lines += ["", f"Sensor data is only available up to {fmt_date(f['last_pm_data'])}, "
-                      "so this forecast is less accurate than usual."]
     err = f.get("expected_mae", {}).get("pm25")
     if err is not None:
         lines += ["", f"This is an estimate: in winter this kind of forecast is off by about "
