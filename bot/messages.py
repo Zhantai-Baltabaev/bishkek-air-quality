@@ -1,4 +1,4 @@
-"""Texts the bot sends to people (in Russian, for residents of Bishkek).
+"""Texts the bot sends to people.
 
 Kept separate from bot.py so they can be tested without Telegram.
 """
@@ -7,40 +7,45 @@ import requests
 SENSOR_ID = 52798
 LIVE_URL = f"https://data.sensor.community/airrohr/v1/sensor/{SENSOR_ID}/"
 HEADERS = {"User-Agent": "air-quality-kg student project (Bishkek PM forecast)"}
+UNITS = "µg/m³"
 
-CATEGORY_RU = {
-    "Good": "хорошо",
-    "Moderate": "умеренно",
-    "Unhealthy for sensitive groups": "вредно для чувствительных групп",
-    "Unhealthy": "вредно",
-    "Very unhealthy": "очень вредно",
-    "Hazardous": "опасно",
+CATEGORY_TEXT = {
+    "Good": "good",
+    "Moderate": "moderate",
+    "Unhealthy for sensitive groups": "unhealthy for sensitive groups",
+    "Unhealthy": "unhealthy",
+    "Very unhealthy": "very unhealthy",
+    "Hazardous": "hazardous",
 }
 BAD = ["Unhealthy for sensitive groups", "Unhealthy", "Very unhealthy", "Hazardous"]
 
 ADVICE = {
-    "Unhealthy for sensitive groups": "Людям с астмой и болезнями сердца или лёгких, пожилым и детям "
-                                      "лучше сократить долгие нагрузки на улице.",
-    "Unhealthy": "Всем лучше сократить долгие нагрузки на улице, чувствительным группам избегать их.",
-    "Very unhealthy": "Всем лучше избегать долгих нагрузок на улице.",
-    "Hazardous": "Лучше оставаться в помещении и не проветривать.",
+    "Unhealthy for sensitive groups": "People with asthma, heart or lung disease, older adults and "
+                                      "children should reduce long or heavy activity outdoors.",
+    "Unhealthy": "Everyone should reduce long or heavy activity outdoors; sensitive groups should avoid it.",
+    "Very unhealthy": "Everyone should avoid long or heavy activity outdoors.",
+    "Hazardous": "Stay indoors and keep windows closed.",
 }
 
 ABOUT = (
-    "Это учебный проект. Данные с одного недорогого датчика sensor.community на ул. Герцена, "
-    "он не откалиброван и во влажную погоду обычно завышает значения. "
-    "Прогноз делает линейная модель. Прогноз на сегодня зимой ошибается в среднем примерно на 17 мкг/м³ по PM2.5, на завтра больше."
+    "This is a student project. The data come from one low-cost sensor of the sensor.community "
+    "network on Gertsena St. It is not calibrated and usually reads too high in humid weather. "
+    "The forecast is made by a linear model. In winter the forecast for today is off by about "
+    f"17 {UNITS} of PM2.5 on average, the forecast for tomorrow by more.\n\n"
+    "Code and results: https://github.com/Zhantai-Baltabaev/bishkek-air-quality"
 )
 
 WELCOME = (
-    "Привет! Я присылаю прогноз загрязнения воздуха в Бишкеке (PM2.5 и PM10) каждый день в {time} "
-    "по Бишкеку. Вы уже подписаны.\n\n"
-    "Кнопки внизу экрана:\n"
-    "«Прогноз на сегодня» и «Прогноз на завтра»\n"
-    "«Сейчас»: последнее измерение датчика\n"
-    "«Отписаться» или «Подписаться»: управление рассылкой\n"
-    "«О проекте»: откуда данные и насколько точен прогноз"
+    "Hi! I send a forecast of air pollution in Bishkek (PM2.5 and PM10) every day at {time} "
+    "Bishkek time. You are subscribed.\n\n"
+    "Buttons at the bottom of the screen:\n"
+    "\"Forecast for today\" and \"Forecast for tomorrow\"\n"
+    "\"Now\": the latest sensor reading\n"
+    "\"Unsubscribe\" or \"Subscribe\": daily messages on or off\n"
+    "\"About\": where the data come from and how accurate the forecast is"
 )
+
+WHEN = {0: "today", 1: "tomorrow"}
 
 
 def fmt_date(iso: str) -> str:
@@ -48,33 +53,29 @@ def fmt_date(iso: str) -> str:
     return f"{d}.{m}.{y}"
 
 
-WHEN = {0: "сегодня", 1: "завтра"}
-
-
 def forecast_text(f: dict, when: str = "", stale: bool = False) -> str:
-    """f: dict from src.forecast.forecast(); when: "сегодня" or "завтра";
+    """f: dict from src.forecast.forecast(); when: "today" or "tomorrow";
     stale: the newest sensor data is older than yesterday."""
     pm25, pm10 = f["pm25"], f["pm10"]
-    title = f"на {when}, {fmt_date(f['day'])}" if when else f"на {fmt_date(f['day'])}"
+    title = f"for {when}, {fmt_date(f['day'])}" if when else f"for {fmt_date(f['day'])}"
     lines = [
-        f"Прогноз воздуха {title}, Бишкек, ул. Герцена",
+        f"Air quality forecast {title}, Bishkek, Gertsena St.",
         "",
-        f"PM2.5: около {pm25['value']:.0f} мкг/м³, {CATEGORY_RU[pm25['category']]}",
-        f"PM10: около {pm10['value']:.0f} мкг/м³, {CATEGORY_RU[pm10['category']]}",
+        f"PM2.5: about {pm25['value']:.0f} {UNITS}, {CATEGORY_TEXT[pm25['category']]}",
+        f"PM10: about {pm10['value']:.0f} {UNITS}, {CATEGORY_TEXT[pm10['category']]}",
     ]
     # Alerts are based on PM2.5 only: PM10 bad days are not caught reliably (see README)
     if pm25["category"] in BAD:
-        advice = ADVICE[pm25["category"]]
-        lines += ["", f"Внимание: {advice[0].lower()}{advice[1:]}"]
+        lines += ["", f"Warning: {ADVICE[pm25['category']]}"]
     if stale:
-        lines += ["", f"Данные датчика пока есть только до {fmt_date(f['last_pm_data'])}, "
-                      "поэтому прогноз менее точный, чем обычно."]
+        lines += ["", f"Sensor data is only available up to {fmt_date(f['last_pm_data'])}, "
+                      "so this forecast is less accurate than usual."]
     err = f.get("expected_mae", {}).get("pm25")
     if err is not None:
-        lines += ["", f"Прогноз примерный: у такого прогноза средняя ошибка зимой около "
-                      f"{err:.0f} мкг/м³ по PM2.5."]
+        lines += ["", f"This is an estimate: in winter this kind of forecast is off by about "
+                      f"{err:.0f} {UNITS} of PM2.5 on average."]
     else:
-        lines += ["", "Прогноз примерный: точность такого прогноза ещё не проверена."]
+        lines += ["", "This is an estimate: the accuracy of this kind of forecast has not been measured yet."]
     return "\n".join(lines)
 
 
@@ -95,12 +96,12 @@ def live_values() -> dict | None:
 def now_text(live: dict | None, last_day: dict | None) -> str:
     """live: from live_values(); last_day: {'day', 'pm25', 'pm10'} daily medians as fallback."""
     if live:
-        return (f"Последнее измерение датчика ({live['time']} UTC):\n"
-                f"PM2.5: {live['pm25']:.0f} мкг/м³\nPM10: {live['pm10']:.0f} мкг/м³\n\n"
-                "Это одно измерение за пару минут, оно сильно скачет. "
-                "Для сравнения с нормами лучше смотреть среднее за день в /forecast.")
+        return (f"Latest sensor reading ({live['time']} UTC):\n"
+                f"PM2.5: {live['pm25']:.0f} {UNITS}\nPM10: {live['pm10']:.0f} {UNITS}\n\n"
+                "This is a single reading over a couple of minutes and it jumps a lot. "
+                "To compare with health guidelines, use the daily forecast.")
     if last_day:
-        return (f"Свежих измерений сейчас нет. Медиана за последний полный день "
+        return (f"No fresh readings right now. Median of the last full day "
                 f"({fmt_date(last_day['day'])}):\n"
-                f"PM2.5: {last_day['pm25']:.0f} мкг/м³\nPM10: {last_day['pm10']:.0f} мкг/м³")
-    return "Сейчас не получается получить данные датчика. Попробуйте позже."
+                f"PM2.5: {last_day['pm25']:.0f} {UNITS}\nPM10: {last_day['pm10']:.0f} {UNITS}")
+    return "Could not get the sensor data right now. Please try again later."

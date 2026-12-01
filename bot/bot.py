@@ -38,12 +38,12 @@ SEND_AT = time(14, 0, tzinfo=ZoneInfo("Asia/Bishkek"))  # daily broadcast time
 SUBSCRIBERS_FILE = ROOT / "bot" / "subscribers.json"     # not in Git
 
 # Button labels
-BTN_FORECAST = "Прогноз на сегодня"
-BTN_TOMORROW = "Прогноз на завтра"
-BTN_NOW = "Сейчас"
-BTN_SUB = "Подписаться"
-BTN_UNSUB = "Отписаться"
-BTN_ABOUT = "О проекте"
+BTN_FORECAST = "Forecast for today"
+BTN_TOMORROW = "Forecast for tomorrow"
+BTN_NOW = "Now"
+BTN_SUB = "Subscribe"
+BTN_UNSUB = "Unsubscribe"
+BTN_ABOUT = "About"
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # hide one log line per Telegram request
@@ -135,25 +135,25 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 async def subscribe(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     subscribe_chat(update.effective_chat.id)
-    await reply(update, f"Готово, вы подписаны. Прогноз будет приходить каждый день в "
-                        f"{SEND_AT.strftime('%H:%M')} по Бишкеку.")
+    await reply(update, f"Done, you are subscribed. The forecast will arrive every day at "
+                        f"{SEND_AT.strftime('%H:%M')} Bishkek time.")
 
 
 async def stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     subs = load_subscribers()
     subs.discard(update.effective_chat.id)
     save_subscribers(subs)
-    await reply(update, "Вы отписались от рассылки. Чтобы вернуться, нажмите «Подписаться».")
+    await reply(update, "You are unsubscribed. To get daily messages again, press \"Subscribe\".")
 
 
 async def send_forecast(update: Update, days_from_today: int) -> None:
-    await reply(update, "Считаю прогноз, это займёт несколько секунд...")
+    await reply(update, "Calculating the forecast, this takes a few seconds...")
     try:
         f, stale = await asyncio.to_thread(make_forecast, days_from_today)
         text = messages.forecast_text(f, messages.WHEN[days_from_today], stale)
     except Exception as e:  # noqa: BLE001
         log.exception("forecast failed")
-        text = f"Не получилось посчитать прогноз: {e}"
+        text = f"Could not calculate the forecast: {e}"
     await reply(update, text)
 
 
@@ -174,7 +174,7 @@ async def about(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def unknown(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    await reply(update, "Я понимаю только кнопки внизу экрана.")
+    await reply(update, "I only understand the buttons at the bottom of the screen.")
 
 
 # ---------- Daily broadcast ----------
