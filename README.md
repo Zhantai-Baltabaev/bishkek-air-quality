@@ -97,10 +97,26 @@ Ridge is better than both references at every horizon, but this needs care. From
 
 `bot/bot.py`, built with python-telegram-bot. Buttons: forecast for today, forecast for tomorrow, latest sensor reading, subscribe or unsubscribe, about. Every message states the typical winter error of that forecast horizon. While it runs, the bot keeps itself up to date: every hour it downloads yesterday's data as soon as the archive publishes it and recalculates the forecasts in the background (so the buttons answer at once), every day at 14:00 Bishkek time it sends both forecasts to all subscribers with a warning when PM2.5 is expected to be "Unhealthy for sensitive groups" or worse, and every Monday it updates the weather history and retrains the models. It runs as long as the program is running on a computer.
 
+Bot handle: [@air_pollution_MY_bot](https://t.me/air_pollution_MY_bot).
+
+## Automation (GitHub Actions)
+
+The daily message does not depend on a running computer. `.github/workflows/daily.yml` starts `bot/send_daily.py` on GitHub's servers every day at 08:00 UTC (14:00 in Bishkek). One run:
+
+1. downloads yesterday's sensor data from the sensor.community archive;
+2. downloads the weather history and the weather forecast from Open-Meteo;
+3. retrains the Ridge models on all data;
+4. sends the forecast for today and tomorrow to the subscribers;
+5. commits the new sensor data to this repository, so the website shows it after Streamlit Cloud redeploys.
+
+The bot token and the list of chat ids are stored as repository secrets (`TELEGRAM_BOT_TOKEN`, `CHAT_IDS`), not in the code. GitHub can start scheduled runs some minutes late, so the message does not always arrive exactly at 14:00. The run can also be started by hand from the Actions tab.
+
+Limits of this setup: the buttons and `/start` answer only while `bot/bot.py` is running on a computer, and new subscribers are added to `CHAT_IDS` by hand. Both would be solved by running the bot on an always-on server, which this project does not have.
+
 ## Project structure
 
 ```
-app.py               Streamlit website with historical data (https://bishkek-air-quality.streamlit.app)
+app.py               Streamlit website: data charts and a plain-language guide to PM2.5 and PM10
 src/load_data.py     loads PM files from data/raw
 src/fetch_pm.py      downloads new days from the sensor.community archive
 src/weather.py       downloads daily weather for Bishkek from Open-Meteo
@@ -110,7 +126,9 @@ src/backtest.py      evaluation on four winters, bad-day detection
 src/improve.py       tested improvements with a fixed selection rule
 src/horizons.py      evaluation by forecast horizon (1 to 7 days)
 src/forecast.py      final models: train on all data, forecast a given day
-bot/                 Telegram bot
+bot/bot.py           Telegram bot with buttons
+bot/send_daily.py    one-off daily message, used by GitHub Actions
+.github/workflows/    daily schedule for send_daily.py
 history/             the original 2025 course notebook
 reports/             result tables written by the scripts
 data/raw/            daily PM statistics from the archive (weather is downloaded, not stored)
@@ -138,6 +156,10 @@ python -m streamlit run app.py   # website
 
 # Telegram bot: put TELEGRAM_BOT_TOKEN=... into .env (see .env.example), then
 python bot/bot.py
+
+# Daily message without the bot (also needs CHAT_IDS=... in .env):
+python bot/send_daily.py --dry-run   # calculate and print only
+python bot/send_daily.py             # calculate and send
 ```
 
 To download the whole history again: `python src/fetch_pm.py --backfill 2020-11-26 2026-11-30` (about 2200 files; can be stopped and resumed).
@@ -150,7 +172,9 @@ To download the whole history again: `python src/fetch_pm.py --backfill 2020-11-
 - [x] Automatic daily data download from the sensor.community archive
 - [x] Telegram bot with buttons and a daily broadcast
 - [x] Whole history from the open sensor.community archive, no hand-made exports
+- [x] Website with the history and a guide for people new to PM2.5
+- [x] Daily message and data update through GitHub Actions, without a running computer
 - [ ] Daily values by Bishkek time instead of UTC
 - [ ] Evaluate with archived weather forecasts instead of observed weather; decide on a week-ahead forecast
-- [ ] Run the bot on a server
+- [ ] Run the bot on an always-on server (buttons and subscriptions without a computer)
 - [ ] Physical sensor (PM sensor, microcontroller, display, voice alerts)
