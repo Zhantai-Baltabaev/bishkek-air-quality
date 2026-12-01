@@ -5,6 +5,9 @@ Run from the project root (needs internet):
     python src/fetch_pm.py --check 2026-11-10 2026-11-22
                                             compare our daily medians with the
                                             aqicn.org export for these days, save nothing
+    python src/fetch_pm.py --backfill 2020-11-26 2026-11-22
+                                            download a whole period (resumable: days
+                                            already in the file are skipped)
 
 The archive (https://archive.sensor.community/) publishes one CSV per sensor and
 day, once a day in the morning. Each file has every raw reading of that day
@@ -12,8 +15,10 @@ day, once a day in the morning. Each file has every raw reading of that day
 daily statistics in the same format as the aqicn.org export, and saved to
 data/raw/pm25_sensorcommunity.csv and data/raw/pm10_sensorcommunity.csv.
 """
+import gzip
 import io
 import sys
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -28,9 +33,12 @@ from src.load_data import RAW_DIR, load_air  # noqa: E402
 
 SENSOR_ID = 52798
 SENSOR_TYPE = "sds011"
+# Recent days are in a folder per day; earlier years are moved to a folder per year
+# and gzip-compressed
 URLS = [
     "https://archive.sensor.community/{d}/{d}_{t}_sensor_{s}.csv",
-    "https://archive.sensor.community/{y}/{d}/{d}_{t}_sensor_{s}.csv",  # older years
+    "https://archive.sensor.community/{y}/{d}/{d}_{t}_sensor_{s}.csv.gz",
+    "https://archive.sensor.community/{y}/{d}/{d}_{t}_sensor_{s}.csv",
 ]
 # sensor.community asks API users to identify themselves
 HEADERS = {"User-Agent": "air-quality-kg student project (Bishkek PM forecast)"}
@@ -59,7 +67,10 @@ def download_day(day: date) -> pd.DataFrame | None:
         r = SESSION.get(url.format(d=d, y=day.year, t=SENSOR_TYPE, s=SENSOR_ID),
                         timeout=TIMEOUT)
         if r.status_code == 200:
-            return pd.read_csv(io.StringIO(r.text), sep=";")
+            content = r.content
+            if url.endswith(".gz") and content[:2] == b"\x1f\x8b":
+                content = gzip.decompress(content)
+            return pd.read_csv(io.BytesIO(content), sep=";")
         if r.status_code != 404:
             raise RuntimeError(f"{d}: archive returned {r.status_code}")
     return None
@@ -106,7 +117,11 @@ def update() -> None:
         return
     days = [start + timedelta(days=i) for i in range((yesterday - start).days + 1)]
     print(f"Downloading {len(days)} days: {days[0]} .. {days[-1]}")
-    new = fetch_days(days)
+    save(fetch_days(days))
+    print(f"Saved {OUT['pm25'].relative_to(ROOT)} and {OUT['pm10'].relative_to(ROOT)}")
+
+
+def save(new: dict[str, pd.DataFrame]) -> None:
     for name, df in new.items():
         if df.empty:
             continue
@@ -115,7 +130,18 @@ def update() -> None:
             old = pd.read_csv(path)
             df = pd.concat([old, df]).drop_duplicates("date", keep="last").sort_values("date")
         df.round(3).to_csv(path, index=False)
-        print(f"Saved {path.relative_to(ROOT)} ({len(df)} days)")
+
+
+def backfill(first: str, last: str, chunk: int = 20) -> None:
+    """Download a whole period, saving every `chunk` days so an interrupted run can resume."""
+    have = set(pd.read_csv(OUT["pm25"])["date"]) if OUT["pm25"].exists() else set()
+    days = [d for d in pd.date_range(first, last, freq="D").date if d.isoformat() not in have]
+    print(f"{len(days)} days to download ({len(have)} already in the file). "
+          "This can take a while; you can stop with Ctrl+C and run the same command again later.")
+    for i in range(0, len(days), chunk):
+        save(fetch_days(days[i:i + chunk]))
+        print(f"--- saved, {min(i + chunk, len(days))} of {len(days)} done")
+        time.sleep(1)  # be polite to the archive server
 
 
 def check(first: str, last: str) -> None:
@@ -144,6 +170,8 @@ def check(first: str, last: str) -> None:
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == "--check":
         check(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) == 4 and sys.argv[1] == "--backfill":
+        backfill(sys.argv[2], sys.argv[3])
     else:
         update()
 

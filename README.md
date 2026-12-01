@@ -10,8 +10,8 @@ Forecast of daily PM2.5 and PM10 for Bishkek from public data, and a Telegram bo
 
 ## Data
 
-- Air quality: low-cost citizen sensor on Gertsena St., Bishkek, [sensor.community](https://sensor.community/) sensor #52798 (SDS011). Every raw reading (about 590 per day) is in the daily files of the [sensor.community archive](https://archive.sensor.community/); `src/fetch_pm.py` downloads them and computes daily statistics. Sensor.community data are open data.
-- History from 2020-11-26 to 2026-11-23 comes from the daily statistics of the same sensor exported by hand from [aqicn.org](https://aqicn.org/station/@182719/). These exports are not included in the repository because their terms of reuse are not clear to me. A check (`python src/fetch_pm.py --check`) showed that our daily medians from the archive match the aqicn exports: mean difference 0.15 µg/m³ for PM2.5 and 0.47 for PM10 on 2026-10-01..10. In November 2026 the aqicn exports had only 240 to 330 readings per day while the archive had about 590, so the archive is used from 2026-11-23 on.
+- Air quality: low-cost citizen sensor on Gertsena St., Bishkek, [sensor.community](https://sensor.community/) sensor #52798 (SDS011). Every raw reading (about 590 per day) is in the daily files of the [sensor.community archive](https://archive.sensor.community/); `src/fetch_pm.py` downloads them and computes daily statistics. Sensor.community data are open data. Period in this repository: 2020-11-26 to 2026-11-30, 2176 days, 20 calendar days missing.
+- Until November 2026 the history came from daily statistics of the same sensor exported by hand from [aqicn.org](https://aqicn.org/station/@182719/). A comparison (`python src/fetch_pm.py --check`) showed that the medians computed from the archive match those exports (mean difference 0.15 µg/m³ for PM2.5 and 0.47 for PM10 on 2026-10-01..10), and in November 2026 the exports were missing about half of the readings. All results below are therefore computed only from the archive data that are in this repository.
 - Weather: [Open-Meteo](https://open-meteo.com/) historical archive and forecast API for Bishkek (grid point 42.85N 74.53E, 764 m), downloaded by `src/weather.py`.
 
 Each daily PM value is the median of all readings of that UTC day. Days with fewer than 100 readings are treated as unreliable.
@@ -34,28 +34,30 @@ Known limitation of all numbers below: during evaluation the models use the obse
 
 ## Results
 
-### Model choice on four winters (`src/backtest.py`), forecast for the next day
+### Model comparison on four winters (`src/backtest.py`), forecast for the next day
 
 MAE, µg/m³:
 
 | | Model | 2022/23 | 2023/24 | 2024/25 | 2025/26 | Mean |
 |---|---|---|---|---|---|---|
-| PM2.5 | Same as yesterday | 25.1 | 16.5 | 23.9 | 21.7 | 21.8 |
-| PM2.5 | Ridge | 18.3 | 13.5 | 16.8 | 17.8 | 16.6 |
-| PM2.5 | XGBoost | 18.7 | 12.7 | 21.5 | 16.9 | 17.5 |
-| PM10 | Same as yesterday | 64.8 | 43.9 | 60.9 | 58.5 | 57.0 |
-| PM10 | Ridge | 47.9 | 33.9 | 42.2 | 46.2 | 42.6 |
-| PM10 | XGBoost | 43.2 | 29.8 | 56.5 | 42.1 | 42.9 |
+| PM2.5 | Same as yesterday | 26.2 | 16.5 | 23.1 | 21.7 | 21.9 |
+| PM2.5 | Ridge | 19.4 | 13.6 | 16.2 | 17.8 | 16.7 |
+| PM2.5 | XGBoost | 19.2 | 12.7 | 21.4 | 15.9 | 17.3 |
+| PM10 | Same as yesterday | 67.2 | 44.0 | 58.8 | 58.5 | 57.1 |
+| PM10 | Ridge | 51.4 | 34.3 | 41.1 | 46.3 | 43.2 |
+| PM10 | XGBoost | 43.4 | 30.2 | 54.7 | 41.8 | 42.5 |
 
-Ridge beat "same as yesterday" in every winter for both pollutants, with 24% (PM2.5) and 25% (PM10) lower error on average. XGBoost had a similar average but failed badly in winter 2024/25, so Ridge was chosen: it is more stable and easier to explain.
+Both models beat "same as yesterday" in every winter. Ridge has 24% lower error than "same as yesterday" on average for both pollutants.
+
+Choice between Ridge and XGBoost, stated openly: before the first comparison the rule was "take XGBoost if it beats Ridge in at least 3 of 4 winters". On the earlier aqicn-based data it won 2 of 4 for PM2.5, so Ridge was chosen. On the archive data it wins 3 of 4 for both pollutants, so by that rule XGBoost would now be chosen. Ridge is kept anyway, for these reasons: the result flipped because of a 0.2 µg/m³ difference in one winter (2022/23, PM2.5), so the comparison is not robust; Ridge has the lower mean error for PM2.5, which the alerts are based on; and XGBoost fails badly in winter 2024/25 (21.4 against 16.2 for PM2.5, 54.7 against 41.1 for PM10), while Ridge has no such failure. The two models are close, and which one is better depends on the winter.
 
 Bad-day detection by Ridge:
 
 | | 2022/23 | 2023/24 | 2024/25 | 2025/26 |
 |---|---|---|---|---|
-| PM2.5 caught | 97% | 85% | 97% | 88% |
-| PM2.5 false alarms | 14% | 46% | 26% | 38% |
-| PM10 caught | 70% | 29% | 52% | 53% |
+| PM2.5 caught | 92% | 85% | 97% | 86% |
+| PM2.5 false alarms | 17% | 44% | 24% | 38% |
+| PM10 caught | 68% | 29% | 52% | 53% |
 
 PM2.5 bad days are caught reliably, PM10 bad days are not. The bot therefore warns based on PM2.5 only.
 
@@ -67,13 +69,13 @@ Mean MAE on these three winters:
 
 | Variant | PM2.5 | PM10 |
 |---|---|---|
-| Ridge, base features (kept) | 16.2 | 41.3 |
-| Ridge + new features | 17.4 | 44.1 |
-| Ridge + new features, tuned | 17.3 | 43.7 |
-| XGBoost + new features | 18.0 | 43.5 |
-| Average of Ridge and XGBoost | 16.8 | 42.1 |
+| Ridge, base features (kept) | 16.4 | 42.2 |
+| Ridge + new features | 17.6 | 44.2 |
+| Ridge + new features, tuned | 17.6 | 43.9 |
+| XGBoost + new features | 17.5 | 43.5 |
+| Average of Ridge and XGBoost | 16.7 | 42.3 |
 
-None of the changes helped PM2.5. For PM10 the average of Ridge and XGBoost passed the "2 of 3 winters" rule, but its mean error was worse because of one bad winter, so the simpler base Ridge was kept for both pollutants. On winter 2025/26 the average would have scored 41.0 against 46.2 for Ridge; this was not used for the decision. Winter 2025/26 was held out from this step, but it had been used earlier to compare Ridge and XGBoost, so it is not a fully untouched test set.
+The new features did not help. The average of Ridge and XGBoost passed the "2 of 3 winters" rule for both pollutants, but its mean error on these winters was higher than that of the base Ridge, because of one bad winter (2024/25). The rule did not check the mean, which was a gap in it; the base Ridge was kept, as for the earlier data. On the held-out winter 2025/26 the average would have scored 16.1 against 17.8 (PM2.5) and 40.9 against 46.3 (PM10); this was not used for the decision. Winter 2025/26 had been used earlier to compare Ridge and XGBoost, so it is not a fully untouched test set.
 
 ### Forecast horizon (`src/horizons.py`)
 
@@ -81,17 +83,17 @@ A separate Ridge model for each horizon h: the forecast for a day h days after t
 
 | Days ahead | PM2.5: same as h days ago | PM2.5: monthly norm | PM2.5: Ridge | PM10: Ridge |
 |---|---|---|---|---|
-| 1 | 21.8 | 34.5 | 16.6 | 42.6 |
-| 2 | 30.3 | 34.4 | 19.4 | 51.3 |
-| 3 | 32.9 | 34.5 | 20.5 | 54.1 |
-| 5 | 33.9 | 34.6 | 20.7 | 54.4 |
-| 7 | 34.5 | 34.7 | 20.5 | 53.9 |
+| 1 | 21.9 | 34.5 | 16.7 | 43.2 |
+| 2 | 30.5 | 34.5 | 19.4 | 51.2 |
+| 3 | 33.1 | 34.6 | 20.6 | 54.3 |
+| 5 | 34.0 | 34.7 | 20.9 | 54.9 |
+| 7 | 34.7 | 34.8 | 20.7 | 54.3 |
 
 Ridge is better than both references at every horizon, but this needs care. From about 5 days on, past PM values say almost nothing about the future ("same as h days ago" is no better than the monthly norm), so at long horizons the advantage of Ridge comes from the weather of the forecast day, and the evaluation uses the observed weather. A real 5 to 7 day weather forecast is much less accurate. The bot therefore offers forecasts for today and tomorrow only. A week-ahead forecast will be considered after an evaluation with archived weather forecasts.
 
 ## Telegram bot
 
-`bot/bot.py`, built with python-telegram-bot. Buttons: forecast for today, forecast for tomorrow, latest sensor reading, subscribe or unsubscribe, about. Every day at 14:00 Bishkek time it downloads the new sensor data, makes both forecasts and sends them to all subscribers, with a warning when PM2.5 is expected to be "Unhealthy for sensitive groups" or worse. Every message states the typical winter error of that forecast horizon. The bot runs as long as the program is running on a computer.
+`bot/bot.py`, built with python-telegram-bot. Buttons: forecast for today, forecast for tomorrow, latest sensor reading, subscribe or unsubscribe, about. Every message states the typical winter error of that forecast horizon. While it runs, the bot keeps itself up to date: every hour it downloads yesterday's data as soon as the archive publishes it and recalculates the forecasts in the background (so the buttons answer at once), every day at 14:00 Bishkek time it sends both forecasts to all subscribers with a warning when PM2.5 is expected to be "Unhealthy for sensitive groups" or worse, and every Monday it updates the weather history and retrains the models. It runs as long as the program is running on a computer.
 
 ## Project structure
 
@@ -109,13 +111,13 @@ src/forecast.py      final models: train on all data, forecast a given day
 bot/                 Telegram bot
 history/             the original 2025 course notebook
 reports/             result tables written by the scripts
-data/raw/            PM and weather files (see Data for what is published)
+data/raw/            daily PM statistics from the archive (weather is downloaded, not stored)
 models/              trained models (created by src/forecast.py, not in Git)
 ```
 
 ## How to run
 
-Requires Python 3.11 or 3.12 and the aqicn.org exports `pm25_aqicn.csv` and `pm10_aqicn.csv` (comment lines included) in `data/raw/` for the history before 2026-11-23.
+Requires Python 3.11 or 3.12. All data needed are in the repository or downloaded by the scripts.
 
 ```
 python -m venv .venv
@@ -136,6 +138,8 @@ python -m streamlit run app.py   # website
 python bot/bot.py
 ```
 
+To download the whole history again: `python src/fetch_pm.py --backfill 2020-11-26 2026-11-30` (about 2200 files; can be stopped and resumed).
+
 ## Plan
 
 - [x] Load and clean data, baselines, time-based evaluation
@@ -143,7 +147,8 @@ python bot/bot.py
 - [x] Final models for 1 to 7 days ahead, forecast for today and tomorrow
 - [x] Automatic daily data download from the sensor.community archive
 - [x] Telegram bot with buttons and a daily broadcast
-- [ ] Rebuild the whole history from the sensor.community archive (no hand-made exports, days in Bishkek time)
+- [x] Whole history from the open sensor.community archive, no hand-made exports
+- [ ] Daily values by Bishkek time instead of UTC
 - [ ] Evaluate with archived weather forecasts instead of observed weather; decide on a week-ahead forecast
 - [ ] Run the bot on a server
 - [ ] Physical sensor (PM sensor, microcontroller, display, voice alerts)

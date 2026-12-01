@@ -81,10 +81,11 @@ air = get_data(stamp)
 # ---------- Header ----------
 st.title("Air pollution in Bishkek")
 st.markdown(
-    f"Low-cost citizen sensor on Gertsena St. (sensor.community #52798), data exported from "
-    f"[aqicn.org](https://aqicn.org/station/@182719/). Each daily value is the median of all "
-    f"readings that day, in {UNITS}. Data from **{air.index.min():%Y-%m-%d}** to "
-    f"**{air.index.max():%Y-%m-%d}**."
+    f"Low-cost citizen sensor on Gertsena St., [sensor.community](https://sensor.community/) "
+    f"sensor #52798, raw readings from the [open archive](https://archive.sensor.community/). "
+    f"Each daily value is the median of all readings of that UTC day, in {UNITS}. "
+    f"Data from **{air.index.min():%Y-%m-%d}** to **{air.index.max():%Y-%m-%d}**. "
+    f"Forecast and code: [GitHub](https://github.com/Zhantai-Baltabaev/bishkek-air-quality)."
 )
 
 col_a, col_b = st.columns([1, 3])
@@ -212,9 +213,9 @@ with st.expander("Data table"):
 
 with st.expander("How to add new data"):
     st.markdown(
-        "Put a new CSV into `data/raw`. The name must start with `pm25_` or `pm10_`, "
-        "e.g. `pm25_2027.csv`. Columns `date`, `median`, `count` are required, "
-        "the rest are ignored. If dates overlap, the newer file wins. "
-        "Then just reload the page (F5)."
+        "Run `python src/fetch_pm.py`: it downloads the missing days from the "
+        "sensor.community archive into `data/raw`. Then reload the page (F5). "
+        "Any CSV in `data/raw` whose name starts with `pm25_` or `pm10_` and has the columns "
+        "`date`, `median`, `count` is also read; if dates overlap, the newer file wins."
     )
     st.write("Loaded files:", ", ".join(f.name for f in data_files()))
