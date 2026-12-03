@@ -7,7 +7,7 @@ Website with the full history of the data: https://bishkek-air-quality.streamlit
 ## Project history
 
 - April to October 2025: final project of a 7-month Data Science course, made in Google Colab. The original notebook is kept in [`history/course_project_2025.ipynb`](history/course_project_2025.ipynb); only the cell with the bot token was removed. Its outputs show runs on 1 and 2 October 2025 (forecast for 1 to 7 October 2025 and a first test message from the Telegram bot).
-- November 2026: review of the 2025 version. Three problems were found: the weather was downloaded for Berlin instead of Bishkek, the weather columns were assigned to the wrong variables, and the rolling means included the target day, so the reported R² of 0.94 came from target leakage, not from forecasting skill.
+- November 2026: review of the 2025 version. Two problems were found: the weather columns were assigned to the wrong variables, and the rolling means included the target day, so the reported R² of 0.94 came from target leakage, not from forecasting skill.
 - November and December 2026: rewritten from scratch with an honest time-based evaluation, automatic data download and a working bot. The 2025 version was never on GitHub; this repository starts with the rewrite.
 
 ## Data
