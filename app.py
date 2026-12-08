@@ -8,6 +8,8 @@ Run from the project root:
 """
 from datetime import timedelta
 
+import requests
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -21,6 +23,8 @@ BOT_URL = "https://t.me/air_pollution_MY_bot"
 BOT_NAME = "@air_pollution_MY_bot"
 GITHUB_URL = "https://github.com/Zhantai-Baltabaev/bishkek-air-quality"
 WHO_FACTS_URL = "https://www.who.int/news-room/fact-sheets/detail/ambient-(outdoor)-air-quality-and-health"
+LIVE_URL = "https://data.sensor.community/airrohr/v1/sensor/52798/"
+BISHKEK_UTC_OFFSET = pd.Timedelta(hours=6)
 MIN_COUNT = 100  # a day with fewer sensor readings is not treated as a full day
 
 # WHO 2021 air quality guidelines, 24-hour mean
@@ -141,6 +145,27 @@ def footer():
     )
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def live_values():
+    """Latest reading of the sensor (the API keeps the last few minutes), or None.
+    Cached for 5 minutes so the sensor API is not asked on every click."""
+    try:
+        r = requests.get(LIVE_URL, timeout=(5, 15),
+                         headers={"User-Agent": "air-quality-kg student project (Bishkek PM)"})
+        r.raise_for_status()
+        data = r.json()
+    except (requests.RequestException, ValueError):
+        return None
+    if not data:
+        return None
+    latest = max(data, key=lambda x: x["timestamp"])
+    values = {v["value_type"]: float(v["value"]) for v in latest["sensordatavalues"]}
+    if "P2" not in values or "P1" not in values:
+        return None
+    when = pd.Timestamp(latest["timestamp"]) + BISHKEK_UTC_OFFSET
+    return {"time": when, "pm25": values["P2"], "pm10": values["P1"]}
+
+
 @st.cache_data
 def get_data(files_stamp):
     # files_stamp changes when files in data/raw change,
@@ -181,6 +206,29 @@ def data_page():
     st.caption(f"The bot {BOT_NAME} sends a forecast for today and tomorrow every day "
                "at 14:00 Bishkek time. Free, no registration.")
 
+    # Right now
+    live = live_values()
+    with st.container(border=True):
+        if live is None:
+            st.markdown("**Right now:** the sensor has not sent data in the last minutes. "
+                        "Try again later.")
+        else:
+            i25, i10 = category_index(live["pm25"], "pm25"), category_index(live["pm10"], "pm10")
+            st.markdown(f"**Right now** (sensor reading at {live['time']:%H:%M}, Bishkek time)")
+            n1, n2, n3 = st.columns([1, 1, 2])
+            with n1:
+                card("PM2.5", f"{live['pm25']:.0f} {UNITS}", CATEGORIES[i25],
+                     COLORS[i25], TEXT_ON[i25])
+            with n2:
+                card("PM10", f"{live['pm10']:.0f} {UNITS}", CATEGORIES[i10],
+                     COLORS[i10], TEXT_ON[i10])
+            with n3:
+                st.markdown(f"**What it means:** {MEANING[max(i25, i10)]}")
+                st.caption("One reading over a couple of minutes, it jumps a lot during the day. "
+                           "The categories are defined for daily averages, so for a single "
+                           "reading they are only a rough guide. Values are in µg/m³, "
+                           "not AQI points like on some other sites.")
+
     # Latest full day
     day = latest_full_day(air)
     if day is not None:
@@ -188,7 +236,8 @@ def data_page():
         i25, i10 = category_index(v25, "pm25"), category_index(v10, "pm10")
         worst = max(i25, i10)
         with st.container(border=True):
-            st.markdown(f"**Latest full day: {day:%d %B %Y}**")
+            st.markdown(f"**Latest full day: {day:%d %B %Y}** (daily median; the archive "
+                        "publishes each day the next morning, so this is yesterday or older)")
             s1, s2, s3 = st.columns([1, 1, 2])
             with s1:
                 card("PM2.5", f"{v25:.0f} {UNITS}", CATEGORIES[i25], COLORS[i25], TEXT_ON[i25])
