@@ -8,6 +8,8 @@ Run from the project root:
 """
 from datetime import timedelta
 
+import threading
+
 import requests
 
 import altair as alt
@@ -68,18 +70,101 @@ st.set_page_config(page_title="Bishkek air quality", layout="wide")
 
 st.markdown(
     """<style>
-    .block-container {max-width: 1200px; padding-top: 2.5rem;}
-    h1, h2, h3 {letter-spacing: -0.01em;}
-    .hero {background: linear-gradient(135deg, #eaf2fd 0%, #f7fafe 100%);
-           border-radius: 18px; padding: 26px 30px; margin-bottom: 8px;}
-    .hero h1 {margin: 0 0 6px 0; padding: 0; font-size: 2.3rem;}
-    .hero p {margin: 0; color: #4a5563; font-size: 1.05rem; line-height: 1.5;}
-    .footer {color: #6b7480; font-size: 0.9rem; padding: 18px 0 8px 0;
-             border-top: 1px solid #e6e9ee; margin-top: 28px;}
-    .footer a {color: #2a78d6;}
+    /* Page: soft blue-grey background, content on white panels */
+    .stApp {background: linear-gradient(180deg, #dde8f6 0px, #edf2f8 420px, #f2f5f9 100%);}
+    .block-container {max-width: 1180px; padding-top: 3.2rem; padding-bottom: 2rem;}
+    h1, h2, h3 {letter-spacing: -0.01em; color: #17243a;}
+
+    /* White panels (every st.container with a key that starts with "panel") */
+    div[class*="st-key-panel"] {
+        background: #ffffff; border-radius: 16px; padding: 20px 22px 16px 22px;
+        border: 1px solid #e1e8f1; box-shadow: 0 2px 10px rgba(23, 36, 58, 0.06);
+    }
+    div[class*="st-key-panel"] h3 {padding-top: 0;}
+
+    /* Header banner */
+    .hero {position: relative; overflow: hidden; border-radius: 20px;
+           padding: 30px 34px 34px 34px; margin-bottom: 14px; color: #ffffff;
+           background: linear-gradient(135deg, #123a6b 0%, #1f5fb3 55%, #2a78d6 100%);
+           box-shadow: 0 6px 22px rgba(18, 58, 107, 0.25);}
+    .hero .eyebrow {font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase;
+                    opacity: 0.8; margin-bottom: 6px;}
+    .hero .title {font-size: 2.4rem; font-weight: 700; line-height: 1.15; margin-bottom: 10px;}
+    .hero p {margin: 0; max-width: 640px; font-size: 1.05rem; line-height: 1.55;
+             color: #e3edfa;}
+    .hero .mountains {position: absolute; right: 0; bottom: 0; width: 55%; height: 110px;
+                      opacity: 0.18; pointer-events: none;}
+    .hero-btn {display: inline-block; margin-top: 18px; padding: 10px 18px;
+               border-radius: 10px; background: #ffffff; color: #123a6b !important;
+               font-weight: 600; text-decoration: none !important;}
+    .hero-btn:hover {background: #e8f0fb;}
+    .hero .note {display: inline-block; margin-left: 12px; font-size: 0.9rem; color: #cfe0f6;}
+
+    /* Top bar blends into the page */
+    header[data-testid="stHeader"] {background: rgba(221, 232, 246, 0.85);
+                                    backdrop-filter: blur(6px);}
+
+    /* Header banner: text on the left, current air on the right */
+    .hero-row {display: flex; gap: 28px; align-items: center; flex-wrap: wrap;
+               position: relative;}
+    .hero-main {flex: 1 1 420px;}
+    .badge {flex: 0 0 260px; background: rgba(255, 255, 255, 0.96); color: #17243a;
+            border-radius: 16px; padding: 16px 18px; box-shadow: 0 4px 16px rgba(0,0,0,0.15);}
+    .badge .label {font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em;
+                   color: #5f6b7a;}
+    .badge .value {font-size: 2.6rem; font-weight: 700; line-height: 1.1; margin-top: 4px;}
+    .badge .unit {font-size: 1rem; font-weight: 400; color: #5f6b7a;}
+    .badge .pill {display: inline-block; margin-top: 6px; padding: 3px 10px;
+                  border-radius: 999px; font-size: 0.85rem; font-weight: 600;}
+    .badge .sub {margin-top: 10px; font-size: 0.9rem; color: #3b4757;}
+
+    /* Small section labels inside panels */
+    .kicker {font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.07em;
+             color: #5f6b7a; font-weight: 600; margin-bottom: 6px;}
+    .meaning {margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+              background: #f3f6fa; font-size: 0.95rem; line-height: 1.45;}
+
+    .footer {color: #5f6b7a; font-size: 0.9rem; padding: 18px 4px 8px 4px;
+             border-top: 1px solid #d6dee9; margin-top: 28px;}
+    .footer a {color: #1f5fb3;}
     </style>""",
     unsafe_allow_html=True,
 )
+
+MOUNTAINS_SVG = (
+    '<svg class="mountains" viewBox="0 0 600 110" preserveAspectRatio="none">'
+    '<path d="M0,110 L0,80 L70,40 L120,70 L200,15 L270,60 L340,25 L420,75 L480,45 '
+    'L540,70 L600,35 L600,110 Z" fill="#ffffff"/></svg>'
+)
+
+
+def panel(name):
+    """White rounded panel for one section of the page."""
+    return st.container(key=f"panel-{name}")
+
+
+def badge_html(title, pm25, pm10, sub):
+    i25, i10 = category_index(pm25, "pm25"), category_index(pm10, "pm10")
+    return (f'<div class="badge"><div class="label">{title}</div>'
+            f'<div class="value">{pm25:.0f} <span class="unit">{UNITS} PM2.5</span></div>'
+            f'<span class="pill" style="background:{COLORS[i25]};color:{TEXT_ON[i25]}">'
+            f'{CATEGORIES[i25]}</span>'
+            f'<div class="sub">PM10: {pm10:.0f} {UNITS}, {CATEGORIES[i10].lower()}<br>{sub}</div>'
+            f'</div>')
+
+
+def hero(eyebrow, title, text, button=True, side=""):
+    btn = (f'<a class="hero-btn" href="{BOT_URL}" target="_blank">'
+           f'Get the daily forecast in Telegram</a>'
+           f'<span class="note">{BOT_NAME}, every day at 14:00 Bishkek time, free</span>'
+           if button else "")
+    st.markdown(
+        f"""<div class="hero">{MOUNTAINS_SVG}<div class="hero-row"><div class="hero-main">
+        <div class="eyebrow">{eyebrow}</div>
+        <div class="title">{title}</div>
+        <p>{text}</p>{btn}</div>{side}</div></div>""",
+        unsafe_allow_html=True,
+    )
 
 
 # ---------- Helpers ----------
@@ -103,13 +188,14 @@ def styled(chart):
                             titleColor=INK, gridColor="#ececec", domainColor="#cccccc")
             .configure_legend(labelFontSize=13, titleFontSize=13, orient="top",
                               labelLimit=300, symbolSize=150)
-            .configure_view(stroke=None))
+            .configure_view(stroke=None)
+            .configure(background="#ffffff"))
 
 
 def card(title, value, note, bg, fg):
     st.markdown(
         f"""<div style="background:{bg};color:{fg};border-radius:14px;
-        padding:16px 18px;height:100%">
+        padding:14px 16px;height:100%;box-shadow:0 2px 8px rgba(23,36,58,.08)">
         <div style="font-size:14px;opacity:.9">{title}</div>
         <div style="font-size:30px;font-weight:700;line-height:1.2">{value}</div>
         <div style="font-size:14px;opacity:.9">{note}</div></div>""",
@@ -145,25 +231,51 @@ def footer():
     )
 
 
-@st.cache_data(ttl=300, show_spinner=False)
-def live_values():
-    """Latest reading of the sensor (the API keeps the last few minutes), or None.
-    Cached for 5 minutes so the sensor API is not asked on every click."""
+def fetch_live():
+    """Latest reading of the sensor (the API keeps only the last few minutes), or None."""
     try:
-        r = requests.get(LIVE_URL, timeout=(5, 15),
+        r = requests.get(LIVE_URL, timeout=(3, 5),
                          headers={"User-Agent": "air-quality-kg student project (Bishkek PM)"})
         r.raise_for_status()
         data = r.json()
     except (requests.RequestException, ValueError):
         return None
-    if not data:
-        return None
-    latest = max(data, key=lambda x: x["timestamp"])
-    values = {v["value_type"]: float(v["value"]) for v in latest["sensordatavalues"]}
-    if "P2" not in values or "P1" not in values:
-        return None
-    when = pd.Timestamp(latest["timestamp"]) + BISHKEK_UTC_OFFSET
-    return {"time": when, "pm25": values["P2"], "pm10": values["P1"]}
+    readings = []
+    for item in data or []:
+        values = {v["value_type"]: v["value"] for v in item.get("sensordatavalues", [])}
+        try:
+            readings.append({"time": pd.Timestamp(item["timestamp"]) + BISHKEK_UTC_OFFSET,
+                             "pm25": float(values["P2"]), "pm10": float(values["P1"])})
+        except (KeyError, ValueError):
+            continue
+    return max(readings, key=lambda x: x["time"]) if readings else None
+
+
+@st.cache_resource
+def _live_store():
+    # Shared by all visitors of the site: the last good reading and when we last asked
+    return {"reading": None, "asked": None}
+
+
+def _update_live(store):
+    fresh = fetch_live()
+    if fresh is not None:
+        store["reading"] = fresh
+
+
+def live_values():
+    """Last good sensor reading. The sensor API is asked at most once a minute, in the
+    background, so a slow or silent sensor never makes the page wait. Only when there is
+    no reading yet (right after the site starts) the page waits up to 3 seconds for it."""
+    store = _live_store()
+    now = pd.Timestamp.now(tz="UTC")
+    if store["asked"] is None or now - store["asked"] > pd.Timedelta(minutes=1):
+        store["asked"] = now
+        worker = threading.Thread(target=_update_live, args=(store,), daemon=True)
+        worker.start()
+        if store["reading"] is None:
+            worker.join(timeout=3)
+    return store["reading"]
 
 
 @st.cache_data
@@ -190,69 +302,58 @@ def data_page():
     stamp = tuple((f.name, f.stat().st_mtime) for f in data_files())
     air = get_data(stamp)
 
-    # Header
-    st.markdown(
-        f"""<div class="hero">
-        <h1>Air pollution in Bishkek</h1>
-        <p>Daily PM2.5 and PM10 from a citizen sensor on Gertsena St., every day since
-        {air.index.min():%B %Y}. Colors show how healthy the air was, from green (good)
-        to dark red (hazardous).</p></div>""",
-        unsafe_allow_html=True,
-    )
-    b1, _ = st.columns([1.3, 3.1])
-    with b1:
-        st.link_button("Get the daily forecast in Telegram", BOT_URL, type="primary",
-                       use_container_width=True)
-    st.caption(f"The bot {BOT_NAME} sends a forecast for today and tomorrow every day "
-               "at 14:00 Bishkek time. Free, no registration.")
-
-    # Right now
     live = live_values()
-    with st.container(border=True):
-        if live is None:
-            st.markdown("**Right now:** the sensor has not sent data in the last minutes. "
-                        "Try again later.")
-        else:
-            i25, i10 = category_index(live["pm25"], "pm25"), category_index(live["pm10"], "pm10")
-            st.markdown(f"**Right now** (sensor reading at {live['time']:%H:%M}, Bishkek time)")
-            n1, n2, n3 = st.columns([1, 1, 2])
-            with n1:
-                card("PM2.5", f"{live['pm25']:.0f} {UNITS}", CATEGORIES[i25],
-                     COLORS[i25], TEXT_ON[i25])
-            with n2:
-                card("PM10", f"{live['pm10']:.0f} {UNITS}", CATEGORIES[i10],
-                     COLORS[i10], TEXT_ON[i10])
-            with n3:
-                st.markdown(f"**What it means:** {MEANING[max(i25, i10)]}")
-                st.caption("One reading over a couple of minutes, it jumps a lot during the day. "
-                           "The categories are defined for daily averages, so for a single "
-                           "reading they are only a rough guide. Values are in µg/m³, "
-                           "not AQI points like on some other sites.")
-
-    # Latest full day
     day = latest_full_day(air)
-    if day is not None:
-        v25, v10 = air.loc[day, "pm25"], air.loc[day, "pm10"]
-        i25, i10 = category_index(v25, "pm25"), category_index(v10, "pm10")
-        worst = max(i25, i10)
-        with st.container(border=True):
-            st.markdown(f"**Latest full day: {day:%d %B %Y}** (daily median; the archive "
-                        "publishes each day the next morning, so this is yesterday or older)")
-            s1, s2, s3 = st.columns([1, 1, 2])
-            with s1:
-                card("PM2.5", f"{v25:.0f} {UNITS}", CATEGORIES[i25], COLORS[i25], TEXT_ON[i25])
-            with s2:
-                card("PM10", f"{v10:.0f} {UNITS}", CATEGORIES[i10], COLORS[i10], TEXT_ON[i10])
-            with s3:
-                st.markdown(f"**What it means:** {MEANING[worst]}")
-                st.caption("The day is rated by the worse of the two pollutants. "
-                           "Values are daily medians; a single hour can be much higher or lower.")
+
+    # Header, with the newest values in the badge on the right
+    side = ""
+    if live is not None:
+        side = badge_html(f"Right now, {live['time']:%H:%M} Bishkek", live["pm25"], live["pm10"],
+                          "Single sensor reading")
+    elif day is not None:
+        side = badge_html(f"Latest full day, {day:%d %b}", air.loc[day, "pm25"],
+                          air.loc[day, "pm10"], "Daily median")
+    hero("Bishkek, Gertsena St. sensor", "Air pollution in Bishkek",
+         f"Daily PM2.5 and PM10 from a citizen sensor, every day since "
+         f"{air.index.min():%B %Y}. Colors show how healthy the air was, from green (good) "
+         f"to dark red (hazardous).", side=side)
+
+    # Now and the latest full day, side by side
+    def status_half(kicker, pm25, pm10, note):
+        i25, i10 = category_index(pm25, "pm25"), category_index(pm10, "pm10")
+        st.markdown(f'<div class="kicker">{kicker}</div>', unsafe_allow_html=True)
+        k1, k2 = st.columns(2)
+        with k1:
+            card("PM2.5", f"{pm25:.0f} {UNITS}", CATEGORIES[i25], COLORS[i25], TEXT_ON[i25])
+        with k2:
+            card("PM10", f"{pm10:.0f} {UNITS}", CATEGORIES[i10], COLORS[i10], TEXT_ON[i10])
+        st.markdown(f'<div class="meaning"><b>What it means:</b> {MEANING[max(i25, i10)]}</div>',
+                    unsafe_allow_html=True)
+        st.caption(note)
+
+    if live is not None or day is not None:
+        with panel("status"):
+            left, right = st.columns(2, gap="large")
+            if live is not None:
+                with left:
+                    status_half(f"Latest sensor reading, {live['time']:%d %b %H:%M} Bishkek time",
+                                live["pm25"], live["pm10"],
+                                "One reading over a couple of minutes; it jumps a lot during the "
+                                "day. The categories are made for daily values, so here they are "
+                                "a rough guide. Units are µg/m³, not AQI points.")
+            if day is not None:
+                with (right if live is not None else left):
+                    status_half(f"Latest full day, {day:%d %B %Y}",
+                                air.loc[day, "pm25"], air.loc[day, "pm10"],
+                                "Daily median. The archive publishes each day the next morning, "
+                                "so this is yesterday or older. The day is rated by the worse "
+                                "of the two pollutants.")
 
     st.write("")
 
     # Controls
     first, last = air.index.min().date(), air.index.max().date()
-    with st.container(border=True):
+    with panel("controls"):
         c1, c2 = st.columns([1, 2.4])
         with c1:
             pollutant = st.segmented_control(
@@ -273,6 +374,11 @@ def data_page():
                                    value=(last - timedelta(days=364), last),
                                    format="YYYY-MM-DD")
         start = max(start, first)
+        st.markdown(f'<div class="kicker" style="margin-top:6px">Daily categories for '
+                    f'{LABEL[pollutant]}, {UNITS}</div>', unsafe_allow_html=True)
+        st.markdown("".join(chip(i, f"{cat}: {range_text(pollutant, i)}")
+                            for i, cat in enumerate(CATEGORIES)),
+                    unsafe_allow_html=True)
 
     name = LABEL[pollutant]
     limit = WHO_LIMIT[pollutant]
@@ -283,11 +389,6 @@ def data_page():
         return
 
     part["Category"] = category(part[pollutant], pollutant)
-
-    # Category scale
-    st.markdown("".join(chip(i, f"{cat}: {range_text(pollutant, i)}")
-                        for i, cat in enumerate(CATEGORIES)),
-                unsafe_allow_html=True)
 
     # Cards
     mean_v = part[pollutant].mean()
@@ -308,12 +409,12 @@ def data_page():
              f"{(part[pollutant] > limit).sum()} of {len(part)}", ACCENT, "#ffffff")
     with k4:
         card("Days without data", f"{gaps}", f"{start:%Y-%m-%d} to {end:%Y-%m-%d}",
-             "#eef4fc", INK)
+             "#ffffff", INK)
 
     st.write("")
 
     # Daily
-    with st.container(border=True):
+    with panel("daily"):
         st.subheader(f"Daily {name}")
         st.caption("Each dot is one day, the color shows its category. "
                    "Scroll to zoom, double-click to reset.")
@@ -336,10 +437,10 @@ def data_page():
             x=alt.value(0), y="y:Q", text="t:N")
         st.altair_chart(styled((line + points + who_rule + who_text)
                                .properties(height=380).interactive(bind_y=False)),
-                        use_container_width=True)
+                        width="stretch")
 
     # Months by year
-    with st.container(border=True):
+    with panel("monthly"):
         st.subheader(f"Monthly mean {name} by year")
         st.caption("Winter months are the worst almost every year. "
                    "Cell color is the category of the monthly mean; an empty cell means no data.")
@@ -366,10 +467,10 @@ def data_page():
         )
         st.altair_chart(styled((cells + labels)
                                .properties(height=max(60 * heat["Year"].nunique(), 140))),
-                        use_container_width=True)
+                        width="stretch")
 
     # Share of days by year
-    with st.container(border=True):
+    with panel("share"):
         st.subheader("How many days per year fell into each category")
         st.caption("Years cut by the selected period, and the first and last years of data, "
                    "are incomplete and should not be compared directly with the others.")
@@ -388,7 +489,7 @@ def data_page():
             tooltip=["Year", "Category", "Days", alt.Tooltip("Share:Q", format=".0%")],
         )
         st.altair_chart(styled(stack.properties(height=max(60 * share["Year"].nunique(), 140))),
-                        use_container_width=True)
+                        width="stretch")
 
     # Table and help
     with st.expander("Data table"):
@@ -410,15 +511,11 @@ def data_page():
 def guide_page():
     st.page_link(DATA, label="Back to the data", icon=":material/arrow_back:")
 
-    st.markdown(
-        """<div class="hero">
-        <h1>What are PM2.5 and PM10?</h1>
-        <p>A two-minute guide for people who have never heard of them.
-        After reading it you will understand every chart on this site.</p></div>""",
-        unsafe_allow_html=True,
-    )
+    hero("Guide", "What are PM2.5 and PM10?",
+         "A two-minute guide for people who have never heard of them. After reading it "
+         "you will understand every chart on this site.", button=False)
 
-    with st.container(border=True):
+    with panel("g1"):
         st.subheader("1. Tiny dust you breathe in")
         st.markdown(
             "**PM** means *particulate matter*: tiny pieces of dust, soot, smoke and liquid "
@@ -442,12 +539,12 @@ def guide_page():
         )
         text = bars.mark_text(align="left", dx=6, color=INK, fontSize=13).encode(
             text=alt.Text("Size:Q", format="g"))
-        st.altair_chart(styled((bars + text).properties(height=130)), use_container_width=True)
+        st.altair_chart(styled((bars + text).properties(height=130)), width="stretch")
         st.caption("A human hair is about 70 micrometres thick, so a PM2.5 particle is "
                    "roughly 30 times thinner than a hair. You cannot see single particles; "
                    "you see smog only when there are billions of them.")
 
-    with st.container(border=True):
+    with panel("g2"):
         st.subheader("2. Why it matters")
         st.markdown(
             "Breathing polluted air day after day raises the risk of asthma attacks, "
@@ -457,7 +554,7 @@ def guide_page():
             f"[WHO fact sheet]({WHO_FACTS_URL})."
         )
 
-    with st.container(border=True):
+    with panel("g3"):
         st.subheader("3. How to read the numbers")
         st.markdown(
             f"Values are in **{UNITS}**: micrograms of particles in one cubic metre of air. "
@@ -486,7 +583,7 @@ def guide_page():
         )
         st.caption(f"Daily averages in {UNITS}. PM2.5 limits follow the 2024 EPA revision.")
 
-    with st.container(border=True):
+    with panel("g4"):
         st.subheader("4. Why Bishkek has bad air in winter")
         st.markdown(
             "On the monthly chart almost every winter is orange or red, and summers are "
@@ -495,7 +592,7 @@ def guide_page():
             "instead of mixing upwards, so pollution builds up over several days."
         )
 
-    with st.container(border=True):
+    with panel("g5"):
         st.subheader("5. What you can do on a bad day")
         st.markdown(
             "- Check the forecast in the morning: the Telegram bot "
@@ -507,7 +604,7 @@ def guide_page():
             "a cloth or surgical mask does much less."
         )
 
-    with st.container(border=True):
+    with panel("g6"):
         st.subheader("6. Limits of this data")
         st.markdown(
             "All numbers come from **one low-cost sensor** in one place, not from an official "
@@ -524,7 +621,7 @@ def guide_page():
 # ---------- Navigation ----------
 DATA = st.Page(data_page, title="Data", icon=":material/bar_chart:",
                url_path="data", default=True)
-GUIDE = st.Page(guide_page, title="What is PM2.5?", icon=":material/help:",
+GUIDE = st.Page(guide_page, title="What is PM2.5/PM10", icon=":material/help:",
                 url_path="guide")
 
 st.navigation([DATA, GUIDE], position="top").run()
