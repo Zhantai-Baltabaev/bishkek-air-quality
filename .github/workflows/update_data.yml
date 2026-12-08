@@ -1,0 +1,44 @@
+# Downloads new days from the sensor.community archive every 3 hours and saves them,
+# so yesterday appears on the website soon after the archive publishes it.
+# Sends no Telegram messages (that is daily.yml).
+name: Update sensor data
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-commit        # never two runs that commit data at the same time
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install packages
+        run: python -m pip install pandas requests
+
+      - name: Download new days
+        run: python src/fetch_pm.py
+
+      - name: Save new sensor data to the repository
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/raw/pm25_sensorcommunity.csv data/raw/pm10_sensorcommunity.csv
+          git diff --cached --quiet && exit 0
+          git commit -m "Sensor data update"
+          git pull --rebase
+          git push
