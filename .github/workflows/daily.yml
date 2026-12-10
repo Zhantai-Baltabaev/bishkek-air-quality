@@ -1,12 +1,14 @@
 # Daily forecast message in Telegram, without a running bot.
-# 08:00 UTC is 14:00 in Bishkek. GitHub may start scheduled runs some minutes late.
-# The run also saves the new sensor data to the repository, so the website updates too.
+# Main trigger: an outside scheduler (cron-job.org) calls workflow_dispatch at 14:00
+# Bishkek time, because GitHub's own schedule was starting this run 8-15 hours late.
+# The schedule below is only a backup. send_daily.py sends only between 12:00 and
+# 20:00 Bishkek time and only once a day, so a late or second run sends nothing.
 name: Daily forecast
 
 on:
   schedule:
-    - cron: "0 8 * * *"
-  workflow_dispatch:        # "Run workflow" button on the Actions page, for testing
+    - cron: "23 8 * * *"    # 14:23 Bishkek, backup
+  workflow_dispatch:        # cron-job.org, or the "Run workflow" button
 
 permissions:
   contents: write           # to commit the new sensor data
@@ -30,6 +32,9 @@ jobs:
       - name: Install packages
         run: python -m pip install pandas numpy scikit-learn xgboost requests python-dotenv
 
+      - name: Get the newest commits (another run may have saved data meanwhile)
+        run: git pull --rebase
+
       - name: Calculate and send the forecast
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -42,7 +47,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/raw/pm25_sensorcommunity.csv data/raw/pm10_sensorcommunity.csv
+          if [ -f data/last_sent.txt ]; then git add data/last_sent.txt; fi
           git diff --cached --quiet && exit 0
-          git commit -m "Daily sensor data update"
+          git commit -m "Daily forecast: data update"
           git pull --rebase
           git push
