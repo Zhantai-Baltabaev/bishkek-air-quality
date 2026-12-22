@@ -2,12 +2,12 @@
 
 Forecast of daily PM2.5 and PM10 for Bishkek from public data, and a Telegram bot that sends the forecast for today and tomorrow to subscribers every day.
 
-Website with the full history of the data: https://bishkek-air-quality.streamlit.app
+Website with the current air, the forecast and the full history: https://bishkek-air-quality.streamlit.app
 
 ## Project history
 
 - April to October 2025: final project of a 7-month Data Science course, made in Google Colab. The original notebook is kept in [`history/course_project_2025.ipynb`](history/course_project_2025.ipynb); only the cell with the bot token was removed. Its outputs show runs on 1 and 2 October 2025 (forecast for 1 to 7 October 2025 and a first test message from the Telegram bot).
-- November 2026: review of the 2025 version. Two problems were found: the weather columns were assigned to the wrong variables, and the rolling means included the target day, so the reported R² of 0.94 came from target leakage, not from forecasting skill.
+- November 2026: review of the 2025 version. Three problems were found: the weather was downloaded for Berlin instead of Bishkek, the weather columns were assigned to the wrong variables, and the rolling means included the target day, so the reported R² of 0.94 came from target leakage, not from forecasting skill.
 - November and December 2026: rewritten from scratch with an honest time-based evaluation, automatic data download and a working bot. The 2025 version was never on GitHub; this repository starts with the rewrite.
 
 ## Data
@@ -101,22 +101,25 @@ Bot handle: [@air_pollution_MY_bot](https://t.me/air_pollution_MY_bot).
 
 ## Automation (GitHub Actions)
 
-The daily message does not depend on a running computer. `.github/workflows/daily.yml` starts `bot/send_daily.py` on GitHub's servers every day at 08:00 UTC (14:00 in Bishkek). One run:
+The daily message does not depend on a running computer. `.github/workflows/daily.yml` runs `bot/send_daily.py` on GitHub's servers every day at 08:00 UTC (14:00 in Bishkek). One run:
 
 1. downloads yesterday's sensor data from the sensor.community archive;
 2. downloads the weather history and the weather forecast from Open-Meteo;
 3. retrains the Ridge models on all data;
-4. sends the forecast for today and tomorrow to the subscribers;
-5. commits the new sensor data to this repository, so the website shows it after Streamlit Cloud redeploys.
+4. sends the forecast for today and tomorrow to the subscribers, only between 12:00 and 20:00 Bishkek time and at most once a day;
+5. commits the new sensor data and the forecast (`data/forecast.json`) to this repository, so the website shows them after Streamlit Cloud redeploys.
 
-The bot token and the list of chat ids are stored as repository secrets (`TELEGRAM_BOT_TOKEN`, `CHAT_IDS`), not in the code. GitHub can start scheduled runs some minutes late, so the message does not always arrive exactly at 14:00. The run can also be started by hand from the Actions tab.
+GitHub's own schedule started this run 9 to 15 hours late (5 to 9 December 2026), so at night in Bishkek. Therefore an outside scheduler, cron-job.org, starts the workflow through the GitHub API at 14:00, and the GitHub schedule is only a backup. A second workflow, `update_data.yml`, checks the archive for new days several times a day and sends no messages.
+
+The bot token and the list of chat ids are stored as repository secrets (`TELEGRAM_BOT_TOKEN`, `CHAT_IDS`), not in the code. The run can also be started by hand from the Actions tab.
 
 Limits of this setup: the buttons and `/start` answer only while `bot/bot.py` is running on a computer, and new subscribers are added to `CHAT_IDS` by hand. Both would be solved by running the bot on an always-on server, which this project does not have.
 
 ## Project structure
 
 ```
-app.py               Streamlit website: data charts and a plain-language guide to PM2.5 and PM10
+app.py               Streamlit website: today, history, guide to PM2.5 and PM10
+web/blocks.py        HTML blocks and colors of the website (scene, gauge, calendar)
 src/load_data.py     loads PM files from data/raw
 src/fetch_pm.py      downloads new days from the sensor.community archive
 src/weather.py       downloads daily weather for Bishkek from Open-Meteo
@@ -128,7 +131,7 @@ src/horizons.py      evaluation by forecast horizon (1 to 7 days)
 src/forecast.py      final models: train on all data, forecast a given day
 bot/bot.py           Telegram bot with buttons
 bot/send_daily.py    one-off daily message, used by GitHub Actions
-.github/workflows/    daily schedule for send_daily.py
+.github/workflows/    daily.yml (daily message), update_data.yml (new sensor data)
 history/             the original 2025 course notebook
 reports/             result tables written by the scripts
 data/raw/            daily PM statistics from the archive (weather is downloaded, not stored)
@@ -172,7 +175,7 @@ To download the whole history again: `python src/fetch_pm.py --backfill 2020-11-
 - [x] Automatic daily data download from the sensor.community archive
 - [x] Telegram bot with buttons and a daily broadcast
 - [x] Whole history from the open sensor.community archive, no hand-made exports
-- [x] Website with the history and a guide for people new to PM2.5
+- [x] Website with the current air, the forecast, the history and a guide for people new to PM2.5
 - [x] Daily message and data update through GitHub Actions, without a running computer
 - [ ] Daily values by Bishkek time instead of UTC
 - [ ] Evaluate with archived weather forecasts instead of observed weather; decide on a week-ahead forecast
