@@ -1,6 +1,6 @@
 """Texts the bot sends to people.
 
-Kept separate from bot.py so they can be tested without Telegram.
+Used by both versions of the bot: index.py (always on, Vercel) and bot.py (own computer).
 """
 import requests
 
@@ -8,6 +8,14 @@ SENSOR_ID = 52798
 LIVE_URL = f"https://data.sensor.community/airrohr/v1/sensor/{SENSOR_ID}/"
 HEADERS = {"User-Agent": "air-quality-kg student project (Bishkek PM forecast)"}
 UNITS = "µg/m³"
+
+# Button labels
+BTN_FORECAST = "Forecast for today"
+BTN_TOMORROW = "Forecast for tomorrow"
+BTN_NOW = "Now"
+BTN_SUB = "Subscribe"
+BTN_UNSUB = "Unsubscribe"
+BTN_ABOUT = "About"
 
 CATEGORY_TEXT = {
     "Good": "good",

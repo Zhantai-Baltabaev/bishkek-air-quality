@@ -3,11 +3,12 @@
 Steps: download yesterday's sensor data, update the weather history, retrain the
 models on all data, make forecasts for today, tomorrow and the day after, save them
 to data/forecast.json (the website shows them), send one Telegram message with
-today and tomorrow to every chat id in CHAT_IDS.
+today and tomorrow to every subscriber.
 
-Needs two environment variables (in GitHub: repository secrets):
-    TELEGRAM_BOT_TOKEN   the bot token
-    CHAT_IDS             chat ids separated by commas, e.g. 123456789,987654321
+Needs environment variables (in GitHub: repository secrets):
+    TELEGRAM_BOT_TOKEN                                  the bot token
+    UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN    the online list of subscribers
+    CHAT_IDS    used only if the two above are not set: chat ids separated by commas
 
 Two guards, because GitHub can start a scheduled run many hours late:
 - it sends only between SEND_FROM and SEND_UNTIL o'clock Bishkek time;
@@ -29,7 +30,7 @@ import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from bot import messages  # noqa: E402
+from bot import messages, storage  # noqa: E402
 from src import fetch_pm, weather  # noqa: E402
 from src.forecast import current_weather, forecast, train, utc_today  # noqa: E402
 
@@ -93,6 +94,12 @@ def message_text(forecasts: list[dict]) -> str:
     return "\n\n".join(messages.forecast_text(forecasts[d], messages.WHEN[d]) for d in (0, 1))
 
 
+def subscribers() -> list[str]:
+    if storage.configured():
+        return storage.everyone()
+    return [c.strip() for c in os.getenv("CHAT_IDS", "").split(",") if c.strip()]
+
+
 def send(token: str, chat_ids: list[str], text: str) -> int:
     failed = 0
     for chat_id in chat_ids:
@@ -100,6 +107,9 @@ def send(token: str, chat_ids: list[str], text: str) -> int:
                           timeout=(10, 30))
         if r.ok:
             print(f"Sent to chat ...{chat_id[-3:]}")
+        elif r.status_code == 403 and storage.configured():      # blocked the bot
+            storage.remove(chat_id)
+            print(f"Removed chat ...{chat_id[-3:]}: the person blocked the bot")
         else:
             failed += 1
             # r.text never contains the token, only Telegram's error description
@@ -129,9 +139,12 @@ def main():
             print("The forecast was already sent today. Forecast saved, no message sent.")
             return
     token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_ids = [c.strip() for c in os.getenv("CHAT_IDS", "").split(",") if c.strip()]
-    if not token or not chat_ids:
-        sys.exit("TELEGRAM_BOT_TOKEN and CHAT_IDS must be set")
+    if not token:
+        sys.exit("TELEGRAM_BOT_TOKEN must be set")
+    chat_ids = subscribers()
+    if not chat_ids:
+        print("No subscribers. Forecast saved, no message sent.")
+        return
     failed = send(token, chat_ids, text)
     if failed < len(chat_ids):
         mark_sent()          # at least one person got it: do not send again today

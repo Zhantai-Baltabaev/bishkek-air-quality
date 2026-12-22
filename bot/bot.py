@@ -1,4 +1,7 @@
-"""Telegram bot: daily air quality forecast for Bishkek.
+"""Telegram bot: daily air quality forecast for Bishkek. Version for an own computer.
+
+The public bot is bot/index.py on Vercel. Telegram allows only one of the two at a time,
+so this program stops if the other one is connected.
 
 Run from the project root (the bot works while this program is running):
     python bot/bot.py              normal mode
@@ -27,6 +30,7 @@ from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import requests
 from dotenv import load_dotenv
 from telegram import ReplyKeyboardMarkup, Update
 from telegram.error import Forbidden
@@ -35,6 +39,8 @@ from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandl
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from bot import messages  # noqa: E402
+from bot.messages import (BTN_ABOUT, BTN_FORECAST, BTN_NOW, BTN_SUB, BTN_TOMORROW,  # noqa: E402
+                          BTN_UNSUB)
 from src import fetch_pm, weather  # noqa: E402
 from src.forecast import current_weather, forecast, utc_today  # noqa: E402
 from src.forecast import train as train_models  # noqa: E402
@@ -48,14 +54,6 @@ RETRAIN_AT = time(3, 0, tzinfo=ZoneInfo("Asia/Bishkek"))   # weekly retraining, 
 NEW_DAY_AT = time(0, 1, tzinfo=timezone.utc)               # forecasts for the new UTC day
 RETRY_DOWNLOAD_AFTER = timedelta(hours=1)
 SUBSCRIBERS_FILE = ROOT / "bot" / "subscribers.json"      # not in Git
-
-# Button labels
-BTN_FORECAST = "Forecast for today"
-BTN_TOMORROW = "Forecast for tomorrow"
-BTN_NOW = "Now"
-BTN_SUB = "Subscribe"
-BTN_UNSUB = "Unsubscribe"
-BTN_ABOUT = "About"
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)  # hide one log line per Telegram request
@@ -267,6 +265,15 @@ def main() -> None:
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     if not token:
         sys.exit("TELEGRAM_BOT_TOKEN is not set. Put it into the .env file.")
+
+    # Starting here would silently disconnect the bot on Vercel
+    try:
+        info = requests.get(f"https://api.telegram.org/bot{token}/getWebhookInfo", timeout=30).json()
+    except requests.RequestException as e:      # the full error text would show the token
+        sys.exit(f"No connection to Telegram: {type(e).__name__}")
+    if info.get("result", {}).get("url"):
+        sys.exit("The bot already runs on Vercel, there is no need to start it here.\n"
+                 "To use this version instead: python bot/setup_webhook.py --off")
 
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", start))

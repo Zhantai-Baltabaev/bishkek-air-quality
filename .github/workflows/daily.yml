@@ -38,7 +38,9 @@ jobs:
       - name: Calculate and send the forecast
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          CHAT_IDS: ${{ secrets.CHAT_IDS }}
+          UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+          UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          CHAT_IDS: ${{ secrets.CHAT_IDS }}      # only used until the two above are set
         run: python bot/send_daily.py
 
       - name: Save new sensor data to the repository

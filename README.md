@@ -95,9 +95,11 @@ Ridge is better than both references at every horizon, but this needs care. From
 
 ## Telegram bot
 
-`bot/bot.py`, built with python-telegram-bot. Buttons: forecast for today, forecast for tomorrow, latest sensor reading, subscribe or unsubscribe, about. Every message states the typical winter error of that forecast horizon. While it runs, the bot keeps itself up to date: every hour it downloads yesterday's data as soon as the archive publishes it and recalculates the forecasts in the background (so the buttons answer at once), every day at 14:00 Bishkek time it sends both forecasts to all subscribers with a warning when PM2.5 is expected to be "Unhealthy for sensitive groups" or worse, and every Monday it updates the weather history and retrains the models. It runs as long as the program is running on a computer.
+[@air_pollution_MY_bot](https://t.me/air_pollution_MY_bot). Buttons: forecast for today, forecast for tomorrow, latest sensor reading, subscribe or unsubscribe, about. Every forecast states the typical winter error of its horizon and carries a warning when PM2.5 is expected to be "Unhealthy for sensitive groups" or worse.
 
-Bot handle: [@air_pollution_MY_bot](https://t.me/air_pollution_MY_bot).
+- `bot/index.py` is the public bot, a small Flask program on Vercel (free plan). Telegram calls it for every message. It calculates nothing: it reads the ready forecast from `data/forecast.json` in this repository. Calls are accepted only with a secret word that Telegram sends.
+- `bot/storage.py` keeps the subscribers in an Upstash Redis database, because chat ids are personal data and must not be in a public repository.
+- `bot/bot.py` is the earlier version for an own computer, built with python-telegram-bot. It calculates the forecasts itself and works only while it is running.
 
 ## Automation (GitHub Actions)
 
@@ -111,9 +113,7 @@ The daily message does not depend on a running computer. `.github/workflows/dail
 
 GitHub's own schedule started this run 9 to 15 hours late (5 to 9 December 2026), so at night in Bishkek. Therefore an outside scheduler, cron-job.org, starts the workflow through the GitHub API at 14:00, and the GitHub schedule is only a backup. A second workflow, `update_data.yml`, checks the archive for new days several times a day and sends no messages.
 
-The bot token and the list of chat ids are stored as repository secrets (`TELEGRAM_BOT_TOKEN`, `CHAT_IDS`), not in the code. The run can also be started by hand from the Actions tab.
-
-Limits of this setup: the buttons and `/start` answer only while `bot/bot.py` is running on a computer, and new subscribers are added to `CHAT_IDS` by hand. Both would be solved by running the bot on an always-on server, which this project does not have.
+The bot token and the address and key of the subscriber database are stored as repository secrets, not in the code. The run can also be started by hand from the Actions tab.
 
 ## Project structure
 
@@ -129,7 +129,10 @@ src/backtest.py      evaluation on four winters, bad-day detection
 src/improve.py       tested improvements with a fixed selection rule
 src/horizons.py      evaluation by forecast horizon (1 to 7 days)
 src/forecast.py      final models: train on all data, forecast a given day
-bot/bot.py           Telegram bot with buttons
+bot/index.py         public Telegram bot on Vercel
+bot/storage.py       list of subscribers (Upstash Redis)
+bot/setup_webhook.py connects Telegram to the program on Vercel
+bot/bot.py           earlier version of the bot for an own computer
 bot/send_daily.py    one-off daily message, used by GitHub Actions
 .github/workflows/    daily.yml (daily message), update_data.yml (new sensor data)
 history/             the original 2025 course notebook
@@ -157,10 +160,10 @@ python src/forecast.py today     # forecast for today
 python src/forecast.py tomorrow  # forecast for tomorrow
 python -m streamlit run app.py   # website
 
-# Telegram bot: put TELEGRAM_BOT_TOKEN=... into .env (see .env.example), then
+# Telegram bot on an own computer: put TELEGRAM_BOT_TOKEN=... into .env (see .env.example), then
 python bot/bot.py
 
-# Daily message without the bot (also needs CHAT_IDS=... in .env):
+# Daily message:
 python bot/send_daily.py --dry-run   # calculate and print only
 python bot/send_daily.py             # calculate and send
 ```
@@ -179,5 +182,5 @@ To download the whole history again: `python src/fetch_pm.py --backfill 2020-11-
 - [x] Daily message and data update through GitHub Actions, without a running computer
 - [ ] Daily values by Bishkek time instead of UTC
 - [ ] Evaluate with archived weather forecasts instead of observed weather; decide on a week-ahead forecast
-- [ ] Run the bot on an always-on server (buttons and subscriptions without a computer)
+- [x] Bot that is always on (Vercel), buttons and subscriptions without a computer
 - [ ] Physical sensor (PM sensor, microcontroller, display, voice alerts)
