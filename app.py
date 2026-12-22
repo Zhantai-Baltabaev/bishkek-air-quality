@@ -6,7 +6,9 @@ heard of PM2.5 and PM10.
 Run from the project root:
     python -m streamlit run app.py
 """
+import json
 from datetime import timedelta
+from pathlib import Path
 
 import threading
 
@@ -27,6 +29,7 @@ GITHUB_URL = "https://github.com/Zhantai-Baltabaev/bishkek-air-quality"
 WHO_FACTS_URL = "https://www.who.int/news-room/fact-sheets/detail/ambient-(outdoor)-air-quality-and-health"
 LIVE_URL = "https://data.sensor.community/airrohr/v1/sensor/52798/"
 BISHKEK_UTC_OFFSET = pd.Timedelta(hours=6)
+FORECAST_FILE = Path(__file__).parent / "data" / "forecast.json"
 MIN_COUNT = 100  # a day with fewer sensor readings is not treated as a full day
 
 # WHO 2021 air quality guidelines, 24-hour mean
@@ -279,6 +282,15 @@ def live_values():
 
 
 @st.cache_data
+def get_forecasts(stamp):
+    # stamp = file modification time: a new forecast file is read again automatically
+    try:
+        return json.loads(FORECAST_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+@st.cache_data
 def get_data(files_stamp):
     # files_stamp changes when files in data/raw change,
     # so after adding data it is enough to reload the page (F5)
@@ -348,6 +360,50 @@ def data_page():
                                 "Daily median. The archive publishes each day the next morning, "
                                 "so this is yesterday or older. The day is rated by the worse "
                                 "of the two pollutants.")
+
+    # Forecast for today and tomorrow, made once a day by bot/send_daily.py
+    stamp = FORECAST_FILE.stat().st_mtime if FORECAST_FILE.exists() else None
+    saved = get_forecasts(stamp)
+    by_day = {f["day"]: f for f in (saved or {}).get("forecasts", [])}
+    today_bishkek = (pd.Timestamp.now(tz="UTC") + BISHKEK_UTC_OFFSET).date()
+
+    def forecast_half(label, day):
+        f = by_day.get(str(day))
+        st.markdown(f'<div class="kicker">{label}, {day:%d %B}</div>', unsafe_allow_html=True)
+        if f is None:
+            st.markdown('<div class="meaning">No forecast for this day yet. A new forecast is '
+                        'made every day at about 14:00 Bishkek time.</div>',
+                        unsafe_allow_html=True)
+            return
+        v25, v10 = f["pm25"]["value"], f["pm10"]["value"]
+        i25, i10 = category_index(v25, "pm25"), category_index(v10, "pm10")
+        k1, k2 = st.columns(2)
+        with k1:
+            card("PM2.5", f"about {v25:.0f} {UNITS}", CATEGORIES[i25], COLORS[i25], TEXT_ON[i25])
+        with k2:
+            card("PM10", f"about {v10:.0f} {UNITS}", CATEGORIES[i10], COLORS[i10], TEXT_ON[i10])
+        st.markdown(f'<div class="meaning"><b>What it means:</b> {MEANING[max(i25, i10)]}</div>',
+                    unsafe_allow_html=True)
+        err = (f.get("expected_mae") or {}).get("pm25")
+        err_txt = (f"In past winters this kind of forecast was off by about {err:.0f} {UNITS} "
+                   "of PM2.5 on average." if err is not None else
+                   "The accuracy of this kind of forecast has not been measured yet.")
+        st.caption(f"{err_txt} Based on sensor data up to {f['last_pm_data']}.")
+
+    with panel("forecast"):
+        st.subheader("Forecast")
+        left, right = st.columns(2, gap="large")
+        with left:
+            forecast_half("Today", today_bishkek)
+        with right:
+            forecast_half("Tomorrow", today_bishkek + timedelta(days=1))
+        made = (saved or {}).get("made_at_utc")
+        st.caption(
+            "Ridge regression on the sensor history and the Open-Meteo weather forecast. "
+            "A forecast is for the median of the day from 06:00 to 06:00 Bishkek time "
+            "(one UTC day). "
+            + (f"Made {made} UTC. " if made else "")
+            + f"The same forecast comes to Telegram every day: [{BOT_NAME}]({BOT_URL}).")
 
     st.write("")
 
