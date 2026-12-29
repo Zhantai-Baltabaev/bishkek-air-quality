@@ -1,55 +1,55 @@
 {
-  "made_at_utc": "2026-12-28 19:13",
+  "made_at_utc": "2026-12-29 08:01",
   "note": "Daily medians of the UTC day, sensor 52798 (Gertsena St., Bishkek)",
   "forecasts": [
     {
-      "day": "2026-12-28",
-      "last_pm_data": "2026-12-27",
+      "day": "2026-12-29",
+      "last_pm_data": "2026-12-28",
       "days_ahead": 1,
       "expected_mae": {
         "pm25": 16.7,
         "pm10": 43.2
       },
       "pm25": {
-        "value": 107.8,
-        "category": "Unhealthy"
+        "value": 143.2,
+        "category": "Very unhealthy"
       },
       "pm10": {
-        "value": 251.3,
-        "category": "Unhealthy for sensitive groups"
+        "value": 369.2,
+        "category": "Very unhealthy"
       }
     },
     {
-      "day": "2026-12-29",
-      "last_pm_data": "2026-12-27",
+      "day": "2026-12-30",
+      "last_pm_data": "2026-12-28",
       "days_ahead": 2,
       "expected_mae": {
         "pm25": 19.4,
         "pm10": 51.2
       },
       "pm25": {
-        "value": 86.5,
+        "value": 104.6,
         "category": "Unhealthy"
       },
       "pm10": {
-        "value": 209.0,
-        "category": "Unhealthy for sensitive groups"
+        "value": 257.9,
+        "category": "Unhealthy"
       }
     },
     {
-      "day": "2026-12-30",
-      "last_pm_data": "2026-12-27",
+      "day": "2026-12-31",
+      "last_pm_data": "2026-12-28",
       "days_ahead": 3,
       "expected_mae": {
         "pm25": 20.6,
         "pm10": 54.3
       },
       "pm25": {
-        "value": 82.3,
+        "value": 92.3,
         "category": "Unhealthy"
       },
       "pm10": {
-        "value": 197.2,
+        "value": 219.5,
         "category": "Unhealthy for sensitive groups"
       }
     }
