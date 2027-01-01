@@ -1,5 +1,5 @@
 {
-  "made_at_utc": "2027-01-01 08:01",
+  "made_at_utc": "2027-01-01 16:47",
   "note": "Daily medians of the UTC day, sensor 52798 (Gertsena St., Bishkek)",
   "forecasts": [
     {
@@ -11,11 +11,11 @@
         "pm10": 43.2
       },
       "pm25": {
-        "value": 69.7,
+        "value": 71.2,
         "category": "Unhealthy"
       },
       "pm10": {
-        "value": 150.2,
+        "value": 153.5,
         "category": "Moderate"
       }
     },
@@ -28,11 +28,11 @@
         "pm10": 51.2
       },
       "pm25": {
-        "value": 85.1,
+        "value": 79.9,
         "category": "Unhealthy"
       },
       "pm10": {
-        "value": 192.0,
+        "value": 180.5,
         "category": "Unhealthy for sensitive groups"
       }
     },
@@ -45,12 +45,12 @@
         "pm10": 54.3
       },
       "pm25": {
-        "value": 68.7,
+        "value": 73.0,
         "category": "Unhealthy"
       },
       "pm10": {
-        "value": 150.3,
-        "category": "Moderate"
+        "value": 167.0,
+        "category": "Unhealthy for sensitive groups"
       }
     }
   ]
